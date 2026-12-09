@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Выкат сервиса контура rpi (Raspberry Pi 1 B, без Docker) с ПК на Pi.
 #
-#   infra/rpi/install.sh <google-auth|wallet-api|wallet-gateway>
+#   infra/rpi/install.sh <google-auth|wallet-api|wallet-gateway|wallet-report|wallet-telegram>
 #   (статику wallet-web и nginx ставит отдельный install-web.sh)
 #
 # Берёт собранный под ARMv6 бинарь (BIN_DIR/<сервис>/<бинарь>, его делает
@@ -13,7 +13,7 @@
 # Переменные: PI (по умолчанию ivan@rpi1.tail5afb65.ts.net), PI_KEY, BIN_DIR, REPOS.
 set -euo pipefail
 
-SVC="${1:?usage: install.sh <google-auth|wallet-api|wallet-gateway|wallet-report>}"
+SVC="${1:?usage: install.sh <google-auth|wallet-api|wallet-gateway|wallet-report|wallet-telegram>}"
 PI="${PI:-ivan@rpi1.tail5afb65.ts.net}"
 PI_KEY="${PI_KEY:-$HOME/.ssh/id_ed25519_rpi1}"
 SECRETS="${SECRETS:-$HOME/.config/wallet-secrets/rpi}"
@@ -26,6 +26,7 @@ case "$SVC" in
     wallet-api)  BIN=wallet_api;  UNIT=wallet-api;         USR=wallet-api ;;
     wallet-gateway) BIN=wallet_gateway; UNIT=wallet-gateway; USR=wallet-gateway ;;
     wallet-report)  BIN=wallet_report;  UNIT=wallet-report;  USR=wallet-report ;;
+    wallet-telegram) BIN=wallet_telegram; UNIT=wallet-telegram; USR=wallet-telegram ;;
     *) echo "неизвестный сервис: $SVC" >&2; exit 2 ;;
 esac
 
