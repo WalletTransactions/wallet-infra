@@ -1,0 +1,26 @@
+# Контур rpi (Raspberry Pi 1 B, без Docker): wallet-report — read-only отчёты.
+# Та же база, что у wallet-api, но ролью wallet_reader (права писать нет вовсе).
+# Конфигурация — /etc/wallet/wallet-report.env (root, 600).
+[Unit]
+Description=Wallet wallet-report (контур rpi)
+After=network-online.target time-sync.target postgresql.service wallet-google-auth.service
+Wants=network-online.target time-sync.target wallet-google-auth.service
+Requires=postgresql.service
+
+[Service]
+User=wallet-report
+Group=wallet-report
+# openapi.yaml и vendor/swagger-ui читаются по относительному пути (GET /docs).
+WorkingDirectory=/opt/wallet/wallet-report
+EnvironmentFile=/etc/wallet/wallet-report.env
+ExecStart=/opt/wallet/bin/wallet_report
+Restart=on-failure
+RestartSec=5
+MemoryMax=96M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

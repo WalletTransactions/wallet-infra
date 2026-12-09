@@ -1,0 +1,30 @@
+# Контур rpi (Raspberry Pi 1 B, без Docker): google-auth.
+# Ставится в /etc/systemd/system/. Конфигурация — /etc/wallet/google-auth.env (root, 600),
+# ключ подписи JWT — /etc/wallet/jwt_signing_key.pem (владелец wallet-auth, 600).
+[Unit]
+Description=Wallet google-auth (контур rpi)
+# Нет аппаратных часов: до синхронизации времени JWT и сертификаты могут считаться
+# недействительными. time-sync.target что-то значит только при включённом
+# systemd-time-wait-sync.service (его включает install.sh).
+After=network-online.target time-sync.target postgresql.service redis-server.service
+Wants=network-online.target time-sync.target
+Requires=postgresql.service redis-server.service
+
+[Service]
+User=wallet-auth
+Group=wallet-auth
+# openapi.yaml и vendor/swagger-ui читаются по относительному пути (GET /docs).
+WorkingDirectory=/opt/wallet/google-auth
+EnvironmentFile=/etc/wallet/google-auth.env
+ExecStart=/opt/wallet/bin/google_auth
+Restart=on-failure
+RestartSec=5
+# ОЗУ Pi 448 МБ: бюджет сервиса 20–40 МБ, потолок с запасом.
+MemoryMax=64M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

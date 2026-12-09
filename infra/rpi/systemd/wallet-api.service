@@ -1,0 +1,26 @@
+# Контур rpi (Raspberry Pi 1 B, без Docker): wallet-api.
+# Конфигурация — /etc/wallet/wallet-api.env (root, 600).
+[Unit]
+Description=Wallet wallet-api (контур rpi)
+After=network-online.target time-sync.target postgresql.service wallet-google-auth.service
+Wants=network-online.target time-sync.target wallet-google-auth.service
+Requires=postgresql.service
+
+[Service]
+User=wallet-api
+Group=wallet-api
+# openapi.yaml и vendor/swagger-ui читаются по относительному пути (GET /docs).
+WorkingDirectory=/opt/wallet/wallet-api
+EnvironmentFile=/etc/wallet/wallet-api.env
+ExecStart=/opt/wallet/bin/wallet_api
+# JWKS забирается у google-auth: если тот ещё не поднялся, перезапуск раз в 5 с.
+Restart=on-failure
+RestartSec=5
+MemoryMax=96M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
