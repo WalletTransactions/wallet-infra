@@ -27,6 +27,9 @@
 #     compose.mtls.yaml: изменился сертификат — compose пересоздаёт только его
 #     контейнер.
 #
+# Ротация CA без простоя — mtls-init.sh --rotate/--switch/--finish; ca.pem при ней
+# содержит два сертификата (см. _mtls_trust_bundle и README, «Ротация CA»).
+#
 # Файлы ключей читаемы всем на хосте (644): контейнер работает под другим uid, а
 # монтируется только своя пара. Граница — пользователь хоста, не права файлов.
 
@@ -54,7 +57,46 @@ _mtls_hash_var() {
     echo "WALLET_MTLS_HASH_${s//-/_}"
 }
 
-# _mtls_ca — создаёт CA контура, если его нет; печатает путь к каталогу CA.
+# _mtls_ca_create <каталог> [суффикс имени] — создаёт ключ и самоподписанный сертификат
+# CA (10 лет). Новый CA при ротации получает суффикс (дату): одинаковые subject у двух
+# CA в одном ca.pem сбивают клиентов, выбирающих издателя по имени.
+_mtls_ca_create() {
+    local dir="$1" suffix="${2:+-$2}"
+    mkdir -p "$dir"
+    chmod 700 "$dir"
+    (
+        umask 077
+        openssl ecparam -name prime256v1 -genkey -noout -out "$dir/ca.key"
+    ) || die "mtls: не удалось создать ключ CA"
+    openssl req -x509 -new -key "$dir/ca.key" -sha256 -days 3650 \
+        -subj "/CN=wallet-$ENV_NAME-internal-ca$suffix" \
+        -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+        -addext "keyUsage=critical,keyCertSign,cRLSign" \
+        -out "$dir/ca.crt" 2>/dev/null || die "mtls: не удалось создать сертификат CA"
+    chmod 600 "$dir/ca.key"
+    chmod 644 "$dir/ca.crt"
+}
+
+# Ротация CA (issue wallet-infra#90). Состояние — файлы в $SECRETS_DIR/mtls-ca/:
+#   ca.{key,crt}            — действующий CA;
+#   next/ca.{key,crt}       — новый CA, ротация начата (`mtls-init.sh --rotate`);
+#   next/issue              — метка: сертификаты сервисов выпускаются от нового CA
+#                             (`mtls-init.sh --switch`).
+# Шаги: 1) нет next/ — обычный режим; 2) есть next/ — ca.pem = старый + новый,
+# сертификаты прежние; 3) есть next/issue — ca.pem тот же, сертификаты от нового CA;
+# 4) `--finish` — next/ становится ca.{key,crt}, ca.pem = только он.
+# На каждом шаге все сервисы доверяют одному и тому же набору, поэтому остановка
+# между шагами безопасна.
+_mtls_rotating() { [[ -s "$SECRETS_DIR/mtls-ca/next/ca.crt" ]]; }
+
+# _mtls_ca_check <каталог> — CA не истекает в ближайший год.
+_mtls_ca_check() {
+    openssl x509 -in "$1/ca.crt" -noout -checkend $((365 * 86400)) >/dev/null \
+        || die "mtls: сертификат CA $1/ca.crt истекает менее чем через год — начните ротацию без простоя: bash infra/env/mtls-init.sh $ENV_NAME --rotate (шаги и откат — infra/env/README.md, «Ротация CA»)"
+}
+
+# _mtls_ca — создаёт CA контура, если его нет; печатает путь к каталогу CA, от которого
+# выпускаются сертификаты сервисов (при ротации после --switch — next/).
 _mtls_ca() {
     local dir="$SECRETS_DIR/mtls-ca"
     if [[ ! -s "$dir/ca.key" || ! -s "$dir/ca.crt" ]]; then
@@ -62,24 +104,33 @@ _mtls_ca() {
         # (infra/env/mtls-init.sh), выкат его только читает.
         [[ -w "$SECRETS_DIR" ]] \
             || die "mtls: нет CA контура ($dir), а каталог секретов недоступен для записи (в Jenkins он read-only). Создайте CA один раз на хосте: bash infra/env/mtls-init.sh $ENV_NAME"
-        mkdir -p "$dir"
-        chmod 700 "$dir"
         echo "==> [$ENV_NAME] mtls: создаю CA контура ($dir)" >&2
-        (
-            umask 077
-            openssl ecparam -name prime256v1 -genkey -noout -out "$dir/ca.key"
-        ) || die "mtls: не удалось создать ключ CA"
-        openssl req -x509 -new -key "$dir/ca.key" -sha256 -days 3650 \
-            -subj "/CN=wallet-$ENV_NAME-internal-ca" \
-            -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
-            -addext "keyUsage=critical,keyCertSign,cRLSign" \
-            -out "$dir/ca.crt" 2>/dev/null || die "mtls: не удалось создать сертификат CA"
-        chmod 600 "$dir/ca.key"
-        chmod 644 "$dir/ca.crt"
+        _mtls_ca_create "$dir"
     fi
-    openssl x509 -in "$dir/ca.crt" -noout -checkend $((365 * 86400)) >/dev/null \
-        || die "mtls: сертификат CA $dir/ca.crt истекает менее чем через год — пересоздайте CA (удалите $dir и перезапустите: сертификаты всех сервисов выпустятся заново)"
+    if _mtls_rotating; then
+        # Старый CA при ротации может быть уже на исходе — это и есть повод; проверяется новый.
+        _mtls_ca_check "$dir/next"
+        if [[ -e "$dir/next/issue" ]]; then
+            echo "$dir/next"
+        else
+            echo "$dir"
+        fi
+        return 0
+    fi
+    _mtls_ca_check "$dir"
     echo "$dir"
+}
+
+# _mtls_trust_bundle <файл> — набор доверия сервисов (ca.pem): действующий CA и, при
+# ротации, новый (два PEM-блока).
+_mtls_trust_bundle() {
+    local dir="$SECRETS_DIR/mtls-ca"
+    cat "$dir/ca.crt" > "$1"
+    if _mtls_rotating; then
+        # Конец строки: ни один из серверов не должен склеить END и BEGIN двух блоков.
+        [[ -z "$(tail -c1 "$1")" ]] || echo >> "$1"
+        cat "$dir/next/ca.crt" >> "$1"
+    fi
 }
 
 # _mtls_sans <имя> — DNS-имена сертификата: `<имя>`, `<имя>-<env>` (алиас для Prometheus) и
@@ -248,15 +299,21 @@ env_mtls_prepare() {
     else
         names=(google-auth "${WALLET_AUTH_MTLS_SELECTED[@]}")
     fi
+    local bundle
+    bundle="$(mktemp)"
+    _mtls_trust_bundle "$bundle"
     for name in "${names[@]}"; do
         out="$gen/mtls/$name"
+        # ca.pem раньше сертификата: сервис, получивший сертификат нового CA, уже доверяет ему.
+        mkdir -p "$out"
+        _mtls_install "$bundle" "$out/ca.pem" 644
         if _mtls_needs_issue "$name" "$out" "$ca_dir/ca.crt"; then
             _mtls_issue "$name" "$ca_dir" "$out"
         fi
-        _mtls_install "$ca_dir/ca.crt" "$out/ca.pem" 644
         var="$(_mtls_hash_var "$name")"
         export "$var=$(sha256sum "$out/tls.crt" "$out/ca.pem" | sha256sum | cut -c1-16)"
     done
+    rm -f "$bundle"
     export WALLET_MTLS_DIR="$gen/mtls"
     # Переменные compose.auth-mtls.yaml для каждого из трёх клиентов: включённому —
     # его сертификат и https-адрес служебного TLS-порта, остальным — пустой каталог и
