@@ -24,6 +24,12 @@ prepare() {
         env_mtls_prepare
     ' 2>/dev/null
 }
+# check — mtls-check.sh в свежем процессе; печатает код возврата.
+check() {
+    local rc=0
+    env "$@" bash "$here/mtls-check.sh" test >"$tmp/check.out" 2>&1 || rc=$?
+    echo "$rc"
+}
 count_ca() { grep -c 'BEGIN CERTIFICATE' "$gen/$1/ca.pem"; }
 verify() { openssl verify -CAfile "$gen/$1/ca.pem" "$gen/$1/tls.crt" >/dev/null 2>&1; }
 issuer() { openssl x509 -in "$gen/$1/tls.crt" -noout -issuer_hash; }
@@ -36,6 +42,15 @@ old_issuer="$(issuer google-auth)"
 old_subject="$(openssl x509 -in "$old_crt" -noout -subject)"
 for s in "${svcs[@]}"; do [[ "$(count_ca "$s")" == 1 ]] || fail "$s: ожидался один CA"; verify "$s" || fail "$s: нет доверия"; done
 echo "ok: обычный режим"
+
+# mtls-check.sh: свежие — 0; срок «половина» больше остатка — 10; меньше 7 дней — 11.
+[[ "$(check A=1)" == 0 ]] || fail "check: свежие сертификаты должны дать 0"
+grep -q 'google-auth' "$tmp/check.out" || fail "check: нет строки google-auth"
+[[ "$(check WALLET_MTLS_DAYS=70)" == 10 ]] || fail "check: порог половины срока должен дать 10"
+[[ "$(check WALLET_MTLS_WARN_DAYS=31)" == 11 ]] || fail "check: остаток меньше порога тревоги должен дать 11"
+bash "$here/mtls-check.sh" test --log ok >/dev/null 2>&1 || true
+grep -q $'\tmtls-renew\t' "$WALLET_STATE_ROOT/test/history" || fail "check --log: нет строки в history"
+echo "ok: mtls-check.sh (0 / 10 / 11, history)"
 
 # Шаг 1: --rotate. Сертификаты прежние, ca.pem — два блока.
 cp "$gen/google-auth/tls.crt" "$tmp/before.crt"

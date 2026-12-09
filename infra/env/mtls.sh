@@ -271,6 +271,63 @@ env_auth_mtls_enabled() {
     [[ ${#WALLET_AUTH_MTLS_SELECTED[@]} -gt 0 ]]
 }
 
+# _mtls_names — имена сертификатов, которые нужны контуру в его режиме (по одному в строке).
+_mtls_names() {
+    if env_mtls_enabled; then
+        printf '%s\n' "${WALLET_MTLS_NAMES[@]}"
+        # Клиентский сертификат интеграционных тестов (run_local.sh wallet-report и
+        # wallet-api): pg_hba.mtls.conf требует clientcert у wallet_reader на любой базе
+        # кластера, в том числе у тестовой wallet_api_it. Только не в prod: тесты там не
+        # гоняются, лишний действующий клиентский ключ контуру не нужен.
+        [[ "$ENV_NAME" != "prod" ]] && echo "$WALLET_MTLS_IT_NAME"
+    else
+        printf '%s\n' google-auth "${WALLET_AUTH_MTLS_SELECTED[@]}"
+    fi
+    return 0
+}
+
+# env_mtls_check — срок сертификатов сервисов (issue wallet-infra#91): печатает «имя —
+# дней осталось» и возвращает 0 (всё свежее), 10 (пора перевыпускать: любому остался
+# срок меньше половины, нет файла, CA или имена не те — то же условие, что у
+# _mtls_needs_issue), 11 (пора, и у какого-то осталось меньше WALLET_MTLS_WARN_DAYS, 7 —
+# значит, перевыпуск не сработал), 1 (ошибка — die). Ничего не пишет: Jenkins и руки
+# используют одну логику. Режим выключен — 0. Минимум дней — в WALLET_MTLS_MIN_DAYS.
+env_mtls_check() {
+    _mtls_load_clients
+    if ! env_mtls_enabled && ! env_auth_mtls_enabled; then
+        echo "mTLS в контуре $ENV_NAME выключен — проверять нечего"
+        return 0
+    fi
+    command -v openssl >/dev/null || die "mtls: нужен openssl"
+    local gen="${WALLET_GENERATED_DIR:-$STATE_DIR/generated}" ca_dir name out end left now rc=0
+    local warn="${WALLET_MTLS_WARN_DAYS:-7}" min=""
+    ca_dir="$(_mtls_ca)" || exit 1
+    now="$(date +%s)"
+    while read -r name; do
+        out="$gen/mtls/$name"
+        if [[ ! -s "$out/tls.crt" ]]; then
+            printf '%-16s нет сертификата\n' "$name"
+            [[ $rc -ge 10 ]] || rc=10
+            min=0
+            continue
+        fi
+        end="$(date -d "$(openssl x509 -in "$out/tls.crt" -noout -enddate | cut -d= -f2)" +%s)"
+        left=$(( (end - now) / 86400 ))
+        [[ -n "$min" && $min -le $left ]] || min=$left
+        if _mtls_needs_issue "$name" "$out" "$ca_dir/ca.crt"; then
+            printf '%-16s %3d дн. — пора перевыпускать\n' "$name" "$left"
+            [[ $rc -ge 10 ]] || rc=10
+        else
+            printf '%-16s %3d дн.\n' "$name" "$left"
+        fi
+        if [[ $left -lt $warn ]]; then
+            rc=11
+        fi
+    done < <(_mtls_names)
+    WALLET_MTLS_MIN_DAYS="${min:-0}"
+    return $rc
+}
+
 # env_mtls_prepare — см. шапку файла. Один раз на процесс; ошибки — die до действий с контуром.
 env_mtls_prepare() {
     [[ "${WALLET_MTLS_PREPARED:-}" == "$ENV_NAME" ]] && return 0
@@ -289,16 +346,7 @@ env_mtls_prepare() {
     # сервиса монтирует docker (root), pg-client-keys и Jenkins работают от root.
     chmod 700 "$gen/mtls"
     local -a names=()
-    if env_mtls_enabled; then
-        names=("${WALLET_MTLS_NAMES[@]}")
-        # Клиентский сертификат интеграционных тестов (run_local.sh wallet-report и
-        # wallet-api): pg_hba.mtls.conf требует clientcert у wallet_reader на любой базе
-        # кластера, в том числе у тестовой wallet_api_it. Только не в prod: тесты там не
-        # гоняются, лишний действующий клиентский ключ контуру не нужен.
-        [[ "$ENV_NAME" != "prod" ]] && names+=("$WALLET_MTLS_IT_NAME")
-    else
-        names=(google-auth "${WALLET_AUTH_MTLS_SELECTED[@]}")
-    fi
+    mapfile -t names < <(_mtls_names)
     local bundle
     bundle="$(mktemp)"
     _mtls_trust_bundle "$bundle"
