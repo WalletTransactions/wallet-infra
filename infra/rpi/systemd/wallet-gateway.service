@@ -1,0 +1,25 @@
+# Контур rpi (Raspberry Pi 1 B, без Docker): wallet-gateway — единственный origin,
+# за ним tailscale serve (:8443). Конфигурация — /etc/wallet/wallet-gateway.env (root, 600).
+[Unit]
+Description=Wallet wallet-gateway (контур rpi)
+After=network-online.target time-sync.target wallet-google-auth.service wallet-api.service nginx.service
+Wants=network-online.target time-sync.target wallet-google-auth.service wallet-api.service nginx.service
+
+[Service]
+User=wallet-gateway
+Group=wallet-gateway
+# openapi.yaml и vendor/swagger-ui читаются по относительному пути (GET /docs).
+WorkingDirectory=/opt/wallet/wallet-gateway
+EnvironmentFile=/etc/wallet/wallet-gateway.env
+ExecStart=/opt/wallet/bin/wallet_gateway
+# Гейтвей ходит к апстримам на каждый запрос, порядок старта не важен.
+Restart=on-failure
+RestartSec=5
+MemoryMax=64M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
