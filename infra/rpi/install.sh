@@ -50,6 +50,8 @@ fi
 "${SSH[@]}" "set -e; cd ~/$STAGE
     id $USR >/dev/null 2>&1 || sudo useradd --system --no-create-home --shell /usr/sbin/nologin $USR
     sudo install -d -m 755 /opt/wallet/bin /opt/wallet/$SVC/vendor /etc/wallet
+    # предыдущий бинарь — для отката (infra/rpi/rollback.sh)
+    if [ -f /opt/wallet/bin/$BIN ]; then sudo cp -p /opt/wallet/bin/$BIN /opt/wallet/bin/$BIN.prev; fi
     sudo install -m 755 $BIN /opt/wallet/bin/$BIN
     sudo install -m 644 openapi.yaml /opt/wallet/$SVC/openapi.yaml
     sudo rm -rf /opt/wallet/$SVC/vendor/swagger-ui
