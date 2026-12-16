@@ -25,11 +25,15 @@ for f in app.js style.css; do
     sed -i "s|\"/$f\"|\"/$f?v=$v\"|" "$TMP/site/index.html"
 done
 grep -q 'app.js?v=' "$TMP/site/index.html" && grep -q 'style.css?v=' "$TMP/site/index.html"
+# Предел параллельных запросов отчётов (wallet-web 1.2.0, /config.json); на Pi 1 — по одному.
+WEB_REPORTS_MAX_CONCURRENCY="${WEB_REPORTS_MAX_CONCURRENCY:-1}"
+case "$WEB_REPORTS_MAX_CONCURRENCY" in ''|*[!0-9]*) echo "WEB_REPORTS_MAX_CONCURRENCY: целое >= 0" >&2; exit 2;; esac
+printf '{"reports_max_concurrency":%s}\n' "$WEB_REPORTS_MAX_CONCURRENCY" > "$TMP/config.json"
 printf '{"build":"%s-rpi","git_commit":"%s","service":"wallet-web","started_at":"@STARTED_AT@","version":"%s"}\n' \
     "$VERSION" "$COMMIT" "$VERSION" > "$TMP/version.json.in"
 
 "${SSH[@]}" "rm -rf ~/stage-web && mkdir -p ~/stage-web"
-scp -q -i "$PI_KEY" -r "$TMP/site" "$TMP/version.json.in" \
+scp -q -i "$PI_KEY" -r "$TMP/site" "$TMP/version.json.in" "$TMP/config.json" \
     "$HERE/nginx/wallet-web.conf" "$HERE/nginx/version-json.sh" \
     "$HERE/systemd/nginx-wallet-web.conf" "$PI:~/stage-web/"
 
@@ -43,6 +47,7 @@ scp -q -i "$PI_KEY" -r "$TMP/site" "$TMP/version.json.in" \
     sudo cp -r site /opt/wallet/wallet-web/site
     sudo chmod -R a+rX /opt/wallet/wallet-web
     sudo install -m 644 version.json.in /opt/wallet/wallet-web/version.json.in
+    sudo install -m 644 config.json /opt/wallet/wallet-web/config.json
     sudo install -m 755 version-json.sh /opt/wallet/wallet-web/version-json.sh
     sudo install -m 644 wallet-web.conf /etc/nginx/nginx.conf
     sudo install -m 644 nginx-wallet-web.conf /etc/systemd/system/nginx.service.d/wallet-web.conf
