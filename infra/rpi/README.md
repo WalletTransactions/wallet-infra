@@ -16,8 +16,9 @@ systemd, вход один — `tailscale serve` (:8443) → wallet-gateway. П�
 | `bash infra/rpi/setup-pc-link.sh` | wallet-ai и wallet-docs с ПК и служебный вход на Pi только для ПК |
 | `bash infra/rpi/setup-redis.sh` | сохранять сессии в Redis на карту (AOF) |
 | `bash infra/rpi/setup-backup.sh` | суточный дамп баз на самой Pi |
-| `bash infra/rpi/backup.sh` | разовый дамп на ПК |
-| `bash infra/rpi/restore-check.sh <каталог>` | развернуть дамп во временной базе и посчитать таблицы |
+| `bash infra/env/pi-backup-pull.sh` | забрать новые дампы с Pi на ПК; раз в час это делает job Jenkins `rpi-backup` |
+| `bash infra/rpi/restore-check.sh [каталог]` | развернуть дамп во временной базе, посчитать таблицы и операции |
+| `bash infra/rpi/restore.sh <каталог>` | восстановить базы на Pi (без `--confirm` ничего не меняет) |
 
 Переменные `PI` и `PI_KEY` меняют адрес и ключ SSH.
 
@@ -38,4 +39,38 @@ systemd, вход один — `tailscale serve` (:8443) → wallet-gateway. П�
 ssh ivan@rpi1.tail5afb65.ts.net 'systemctl status wallet-backup; ls /var/backups/wallet'
 ```
 
-Копия на той же карте не спасает от смерти карты.
+Копия на той же карте не спасает от смерти карты, поэтому включённый ПК раз в час
+забирает новые дампы в `/run/media/ivan/DATA/wallet-backups/rpi/<время>/` и хранит их
+14 суток (7 последних — всегда). Ключ для этого, `~/.config/wallet-secrets/rpi/backup/`,
+умеет на Pi только показать список дампов и прочитать дамп.
+
+Нужен дамп прямо сейчас:
+
+```
+ssh ivan@rpi1.tail5afb65.ts.net 'sudo systemctl start wallet-backup'
+bash infra/env/pi-backup-pull.sh
+```
+
+## Восстановление
+
+**Восстановление откатывает и телефоны.** Телефон увидит, что он новее сервера,
+перечитает всё заново и удалит у себя уже отправленные операции новее дампа. Останутся
+только те, что ещё не отправлены. Телефон — не запасная копия.
+
+1. Выберите копию и проверьте её, prod это не затрагивает:
+   ```
+   ls /run/media/ivan/DATA/wallet-backups/rpi
+   bash infra/rpi/restore-check.sh /run/media/ivan/DATA/wallet-backups/rpi/<время>
+   ```
+2. Посмотрите, что будет сделано, затем подтвердите временем той же копии:
+   ```
+   bash infra/rpi/restore.sh /run/media/ivan/DATA/wallet-backups/rpi/<время>
+   bash infra/rpi/restore.sh /run/media/ivan/DATA/wallet-backups/rpi/<время> --confirm <время>
+   ```
+   Сначала дамп разворачивается рядом. Потом сервисы останавливаются, снимается дамп
+   текущего состояния, и базы меняются местами.
+3. Передумали — восстановите дамп, снятый на шаге 2: он самый новый на Pi, на ПК его
+   заберёт `pi-backup-pull.sh`. Прежние базы лежат в Postgres на Pi как
+   `<база>_before_restore` до следующего восстановления.
+
+Сессии в Redis не меняются, входить заново не нужно.
