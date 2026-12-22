@@ -21,7 +21,7 @@ server {
         proxy_read_timeout 300s;
     }
     # Недоступный апстрим для клиентов — всегда 502, как у wallet-gateway.
-    error_page 502 504 @pc_off;
+    error_page 502 504 = @pc_off;
     location @pc_off { default_type text/plain; return 502 "gateway: сервис недоступен"; }
 }
 server {
@@ -31,7 +31,7 @@ server {
         proxy_read_timeout 300s;
     }
     # Недоступный апстрим для клиентов — всегда 502, как у wallet-gateway.
-    error_page 502 504 @pc_off;
+    error_page 502 504 = @pc_off;
     location @pc_off { default_type text/plain; return 502 "gateway: сервис недоступен"; }
 }
 
