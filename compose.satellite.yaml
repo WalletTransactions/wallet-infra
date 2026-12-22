@@ -1,0 +1,107 @@
+# Спутник prod на ПК (openspec/changes/move-prod-to-pi, спека pc-satellite):
+# wallet-ai и wallet-docs со своими базами. Сам prod — на Raspberry Pi; ПК
+# выключен — prod работает без ИИ и справки. Сервисов, принимающих запись
+# операций, вход или синхронизацию, здесь быть не должно.
+#
+# Запуск — только через infra/satellite/up.sh: он подставляет секреты
+# (~/.config/wallet-secrets/prod), теги (tags.env контура prod) и адреса Tailscale.
+#
+# Порты — только на адресе ПК в Tailscale: Pi ходит на них через свой nginx
+# (infra/rpi/nginx/pc-link.conf.in), трафик шифрует WireGuard. В LAN их нет.
+name: wallet-satellite
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: journald
+  oom_score_adj: ${SATELLITE_OOM_ADJ:?}
+  networks: [satellite]
+
+services:
+  db:
+    <<: *service
+    # Postgres 17, как на Pi: сюда же ляжет реплика prod (change pc-report-accelerator).
+    image: docker.io/pgvector/pgvector:pg17
+    mem_limit: 384m
+    environment:
+      POSTGRES_USER: ${MIGRATOR_POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${MIGRATOR_POSTGRES_PASSWORD:?}
+      POSTGRES_DB: postgres
+      AI_POSTGRES_USER: ${AI_POSTGRES_USER:?}
+      AI_POSTGRES_PASSWORD: ${AI_POSTGRES_PASSWORD:?}
+      AI_POSTGRES_DB: ${AI_POSTGRES_DB:?}
+      DOCS_POSTGRES_USER: ${DOCS_POSTGRES_USER:?}
+      DOCS_POSTGRES_PASSWORD: ${DOCS_POSTGRES_PASSWORD:?}
+      DOCS_POSTGRES_DB: ${DOCS_POSTGRES_DB:?}
+      DUMPER_POSTGRES_USER: ${DUMPER_POSTGRES_USER:?}
+      DUMPER_POSTGRES_PASSWORD: ${DUMPER_POSTGRES_PASSWORD:?}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./infra/satellite/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    healthcheck:
+      # -h: временный сервер первого запуска слушает только сокет.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${MIGRATOR_POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  wallet-ai:
+    <<: *service
+    image: ghcr.io/wallettransactions/wallet-ai:${WALLET_AI_TAG:?}
+    mem_limit: 64m
+    env_file:
+      - ${WALLET_SECRETS_DIR:?}/wallet-ai.env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8087
+      # Всё, что нужно от Pi, — через один служебный вход, открытый только для ПК.
+      AUTH_SERVICE_URL: ${PI_URL:?}
+      AUTH_INTERNAL_URL: ${PI_URL:?}
+      WALLET_REPORT_URL: ${PI_URL:?}
+      WALLET_MCP_URL: ${PI_URL:?}/api/mcp/
+      DATABASE_URL: postgresql://${AI_POSTGRES_USER}:${AI_POSTGRES_PASSWORD}@db:5432/${AI_POSTGRES_DB}
+      LLM_URL: ${LLM_URL:?}
+      LLM_MODEL: ${LLM_MODEL:?}
+      AI_STREAM_ENABLED: ${AI_STREAM_ENABLED:?}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db: {condition: service_healthy}
+    ports:
+      - "${PC_IP:?}:18087:8087"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8087/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  wallet-docs:
+    <<: *service
+    image: ghcr.io/wallettransactions/wallet-docs:${WALLET_DOCS_TAG:?}
+    mem_limit: 384m
+    env_file:
+      - ${WALLET_SECRETS_DIR:?}/wallet-docs.env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8089
+      AUTH_SERVICE_URL: ${PI_URL:?}
+      DATABASE_URL: postgresql://${DOCS_POSTGRES_USER}:${DOCS_POSTGRES_PASSWORD}@db:5432/${DOCS_POSTGRES_DB}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db: {condition: service_healthy}
+    ports:
+      - "${PC_IP:?}:18089:8089"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8089/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+networks:
+  satellite: {}
+
+volumes:
+  db-data: {}

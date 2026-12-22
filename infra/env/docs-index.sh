@@ -3,7 +3,8 @@
 # репозиториев из рабочей папки организации → PUT /docs/index/{repo}.
 #
 # Использование:
-#   infra/env/docs-index.sh <prod|test> <репозиторий|all> [--strict]
+#   infra/env/docs-index.sh <prod|test|satellite> <репозиторий|all> [--strict]
+#     satellite — wallet-docs спутника prod на ПК (compose.satellite.yaml)
 #     all      — все каталоги рядом с wallet-infra, в которых есть openspec/
 #     --strict — любой отказ даёт ненулевой код (ручная проверка, CI)
 #
@@ -36,10 +37,14 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 usage() {
-    die "использование: docs-index.sh <prod|test> <репозиторий|all> [--strict]"
+    die "использование: docs-index.sh <prod|test|satellite> <репозиторий|all> [--strict]"
 }
 
-env_init "${1:-}"
+if [[ "${1:-}" == satellite ]]; then
+    ENV_NAME=satellite
+else
+    env_init "${1:-}"
+fi
 target="${2:-}"
 [[ -n "$target" ]] || usage
 strict=0
@@ -67,16 +72,21 @@ finish() {
     exit 0
 }
 
-if ! env_docs_enabled; then
-    warn "профиль docs выключен в infra/env/$ENV_NAME.env — заливать некуда"
-    finish
+if [[ "$ENV_NAME" == satellite ]]; then
+    container="$(docker ps -q --filter label=com.docker.compose.project=wallet-satellite \
+        --filter label=com.docker.compose.service=wallet-docs)"
+else
+    if ! env_docs_enabled; then
+        warn "профиль docs выключен в infra/env/$ENV_NAME.env — заливать некуда"
+        finish
+    fi
+
+    env_check_secrets
+    env_check_tags
+    env_lock
+
+    container="$(env_compose ps -q wallet-docs 2>/dev/null || true)"
 fi
-
-env_check_secrets
-env_check_tags
-env_lock
-
-container="$(env_compose ps -q wallet-docs 2>/dev/null || true)"
 if [[ -z "$container" || "$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null)" != "true" ]]; then
     warn "контейнер wallet-docs контура $ENV_NAME не запущен"
     finish
