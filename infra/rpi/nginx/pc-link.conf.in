@@ -45,6 +45,33 @@ server {
     location @pc_off { default_type text/plain; return 502 "gateway: сервис недоступен"; }
 }
 
+# --- отчёты: считает ПК, а если он не готов или пропал — Pi (спека report-acceleration).
+# Гейт на ПК без флага готовности отвечает 503. Отчёты — GET, повторить их безопасно.
+upstream pc_report {
+    server @PC_IP@:18084 max_fails=1 fail_timeout=10s;
+    server 127.0.0.1:9 backup;
+}
+server {
+    listen 127.0.0.1:8094;
+    location /api/reports/ {
+        proxy_pass http://pc_report;
+        proxy_connect_timeout 1s;
+        # ПК считает отчёт за доли секунды; дольше — он погас посреди запроса.
+        # Предел wallet-mcp — 15 с, в него должен уместиться и расчёт на Pi.
+        proxy_read_timeout 5s;
+        proxy_intercept_errors on;
+        # 401 — тоже: ПК мог ещё не получить ключи подписи, а клиент вышел бы из входа.
+        error_page 401 500 502 503 504 = @pi_report;
+        add_header X-Report-Source pc always;
+    }
+    location @pi_report {
+        proxy_pass http://127.0.0.1:8084;
+        proxy_read_timeout 300s;
+        add_header X-Report-Source pi always;
+    }
+    location / { proxy_pass http://127.0.0.1:8084; }
+}
+
 # --- pc-only: что нужно сервисам ПК от Pi. Пускает один узел; его адрес в Tailscale
 # привязан к ключу узла. Перечислены только нужные пути, остальное — 404.
 server {
@@ -55,6 +82,7 @@ server {
     location = /.well-known/jwks.json  { proxy_pass http://127.0.0.1:8080; }
     location = /internal/token/exchange { proxy_pass http://127.0.0.1:8081; }
     location /api/mcp/                 { proxy_pass http://127.0.0.1:8088; proxy_read_timeout 300s; }
-    location /api/reports/             { proxy_pass http://127.0.0.1:8084; proxy_read_timeout 300s; }
+    location /api/reports/             { proxy_pass http://127.0.0.1:8094; proxy_read_timeout 300s; }
+    location = /report-version         { proxy_pass http://127.0.0.1:8084/version; }
     location / { return 404; }
 }

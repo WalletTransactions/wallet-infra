@@ -1,16 +1,16 @@
 #!/bin/bash
 # Автозапуск на ПК: пользовательские службы wallet-satellite (при включении; нужен linger,
-# loginctl enable-linger) и wallet-lms (LM Studio с моделью, после входа в систему).
+# loginctl enable-linger), wallet-report-accel (отчёты prod на ПК) и wallet-lms (LM Studio с моделью, после входа в систему).
 #
-#   infra/satellite/install-service.sh           # обе
+#   infra/satellite/install-service.sh           # все
 #   infra/satellite/install-service.sh --no-lms  # без LM Studio: видеопамять свободна
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 [[ "$(loginctl show-user "$USER" -p Linger --value)" == yes ]] || { echo "ошибка: включите linger: loginctl enable-linger" >&2; exit 1; }
-units=(wallet-satellite wallet-lms)
+units=(wallet-satellite wallet-report-accel wallet-lms)
 if [[ "${1:-}" == --no-lms ]]; then
-    units=(wallet-satellite)
+    units=(wallet-satellite wallet-report-accel)
     systemctl --user disable wallet-lms.service 2>/dev/null || true
 fi
 mkdir -p ~/.config/systemd/user
