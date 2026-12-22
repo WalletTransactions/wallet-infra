@@ -98,6 +98,12 @@ select version from schema_migrations;' | tail -n1)"
 done
 
 if [[ "$MODE" == final ]]; then
+    # Jenkins выкатывает из развёрнутых checkout'ов: старые скрипты признака on-pi не знают
+    # и подняли бы wallet-prod заново.
+    for e in prod test; do
+        grep -q 'env_prod_on_pi()' "$(dirname "$MARKER")/../$e/infra/infra/env/lib.sh" 2>/dev/null \
+            || die "в контуре $e развёрнут wallet-infra без поддержки prod на Pi — сначала выкатить тег"
+    done
     trap 'rc=$?; [[ $rc -eq 0 ]] || echo "ПЕРЕЕЗД НЕ ЗАВЕРШЁН (код $rc). Вернуть старый prod: infra/rpi/move-prod.sh abort --confirm ОТКАТ" >&2' EXIT
     step "останавливаю старый prod, кроме базы и Redis"
     for s in $WRITERS; do docker stop -t 20 "$(old "$s")" >/dev/null; done
