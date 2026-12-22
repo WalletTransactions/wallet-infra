@@ -104,4 +104,7 @@ bash infra/satellite/up.sh compose ps          # docker compose спутника
 bash infra/env/docs-index.sh satellite all     # залить индекс справки
 ```
 
-Чату и разбору трат нужна модель в LM Studio: `bash wallet-ai/scripts/lms-load.sh`.
+Чату и разбору трат нужна модель в LM Studio. Её после входа в систему загружает служба
+`wallet-lms`, она занимает почти всю видеопамять (8 ГБ). Освободить её до следующего входа:
+`lms unload wallet-parse`, вернуть: `systemctl --user restart wallet-lms`. Отключить
+автозапуск: `bash infra/satellite/install-service.sh --no-lms`.
