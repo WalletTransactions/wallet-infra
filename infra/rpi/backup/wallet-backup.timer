@@ -1,0 +1,10 @@
+[Unit]
+Description=Wallet: дамп баз prod раз в сутки
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+# Pi была выключена в 03:30 — дамп снимется после включения.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
