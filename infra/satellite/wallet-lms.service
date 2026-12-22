@@ -1,0 +1,23 @@
+# Пользовательская служба: LM Studio с моделью для wallet-ai после входа в систему.
+# Ставит install-service.sh. Модель постоянно занимает почти всю видеопамять (8 ГБ).
+[Unit]
+Description=WalletTransactions: LM Studio с моделью для wallet-ai
+# LM Studio — оконное приложение, без графического сеанса не запускается.
+After=graphical-session.target
+PartOf=graphical-session.target
+# Нет видеопамяти — пять попыток и стоп, а не перебор без конца.
+StartLimitIntervalSec=30min
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash @REPOS@/wallet-ai/scripts/lms-load.sh
+# Повтор не должен убивать уже открытое приложение: скрипт сам доделает недостающее.
+KillMode=process
+Restart=on-failure
+RestartSec=20
+TimeoutStartSec=300
+
+[Install]
+WantedBy=graphical-session.target
