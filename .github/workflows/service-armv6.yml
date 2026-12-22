@@ -1,0 +1,147 @@
+# Артефакт сервиса под Raspberry Pi 1 B (спека armv6-artifacts). Вызывается из
+# release.yml сервисов; один файл на все, потому что release.yml у них одинаков.
+#
+#   rc задан  — сборка под qemu и публикация ghcr.io/…/<сервис>-armv6:X.Y.Z-rc.N;
+#   rc пуст   — финальный тег: манифест rc-tag копируется без пересборки;
+#   publish: false — только сборка, результат в artifacts запуска (проверка, замер).
+#
+# Образ FROM scratch, запускать его нельзя: это упаковка для infra/rpi/install.sh.
+# Пакет отдельный, а не суффикс тега: packages-cleanup.yml бережёт только X.Y.Z.
+name: Service ARMv6
+
+on:
+  workflow_call:
+    inputs:
+      binary:
+        description: "Имя бинарника (цель CMake)"
+        type: string
+        required: true
+      cmake-args:
+        type: string
+        default: ""
+      version:
+        description: "X.Y.Z"
+        type: string
+        required: true
+      rc:
+        description: "N из vX.Y.Z-rc.N, пусто — финальный тег"
+        type: string
+        default: ""
+      publish:
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/wallettransactions/${{ github.event.repository.name }}-armv6
+  BUILDER: ghcr.io/wallettransactions/rpi-builder:trixie
+
+jobs:
+  build:
+    name: Build ARMv6
+    if: inputs.rc != '' || !inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      TAG: ${{ inputs.version }}-rc.${{ inputs.rc || '0' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build under qemu
+        env:
+          BINARY: ${{ inputs.binary }}
+          CMAKE_ARGS: ${{ inputs.cmake-args }}
+        run: |
+          mkdir -p out
+          docker pull -q --platform linux/arm/v6 "$BUILDER"
+          docker run --rm --platform linux/arm/v6 \
+              -v "$PWD:/src:ro" -v "$PWD/out:/out" \
+              -e BINARY -e CMAKE_ARGS -e TAG \
+              -e GIT_COMMIT="$(git rev-parse --short=8 HEAD)" \
+              "$BUILDER" bash -ec '
+                  # shellcheck disable=SC2086
+                  cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release \
+                      -DGIT_COMMIT="$GIT_COMMIT" -DAPP_BUILD="$TAG" $CMAKE_ARGS
+                  time cmake --build /build --target "$BINARY" -j"$(nproc)"
+                  strip -o "/out/$BINARY" "/build/$BINARY"
+                  attrs="$(readelf -A "/out/$BINARY")"
+                  echo "$attrs"
+                  grep -q "Tag_CPU_arch: v6" <<< "$attrs"
+                  grep -q "Tag_ABI_VFP_args: VFP registers" <<< "$attrs"'
+
+      - name: Package
+        run: |
+          mkdir -p pkg/vendor
+          cp "out/${{ inputs.binary }}" openapi.yaml pkg/
+          cp -r third_party/swagger-ui pkg/vendor/
+          if [[ -d migrations ]]; then cp -r migrations pkg/; fi
+          printf 'FROM scratch\nCOPY pkg/ /\n' > Containerfile.armv6
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.publish }}
+        with:
+          name: armv6
+          path: pkg
+          retention-days: 3
+
+      - uses: docker/setup-buildx-action@v3
+        if: inputs.publish
+
+      # provenance: false — одиночный манифест, digest не меняется при копировании.
+      - uses: docker/build-push-action@v6
+        if: inputs.publish
+        with:
+          context: .
+          file: Containerfile.armv6
+          platforms: linux/arm/v6
+          push: true
+          provenance: false
+          tags: ${{ env.IMAGE }}:${{ env.TAG }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ env.TAG }}
+
+  promote:
+    name: Promote ARMv6 rc to final tag
+    if: inputs.rc == '' && inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Copy manifest
+        env:
+          VERSION: ${{ inputs.version }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          rc_tag="$(git tag --points-at HEAD \
+              | grep -E "^v${VERSION//./\\.}-rc\.[0-9]+$" \
+              | sort -V | tail -n1 || true)"
+          if [[ -z "$rc_tag" ]]; then
+              echo "::error::на коммите нет тега v${VERSION}-rc.N"
+              exit 1
+          fi
+          rc="${rc_tag#v}"
+          echo "$TOKEN" | skopeo login ghcr.io -u "$ACTOR" --password-stdin
+          skopeo copy --preserve-digests "docker://$IMAGE:$rc" "docker://$IMAGE:$VERSION"
+          rc_digest="$(skopeo inspect --override-arch arm --override-variant v6 --format '{{.Digest}}' "docker://$IMAGE:$rc")"
+          final_digest="$(skopeo inspect --override-arch arm --override-variant v6 --format '{{.Digest}}' "docker://$IMAGE:$VERSION")"
+          echo "$rc $rc_digest"; echo "$VERSION $final_digest"
+          [[ "$rc_digest" == "$final_digest" ]] || { echo "::error::digest не совпал с rc"; exit 1; }

@@ -1,0 +1,18 @@
+# Сборщик C++-сервисов под Raspberry Pi 1 B (ARMv6, hard-float).
+#
+# База — корень Raspberry Pi OS Lite (её готовит .github/workflows/rpi-builder.yml
+# из официального образа). Debian/Ubuntu armhf не годится: там стартовые объекты и
+# libssl/libpq собраны под ARMv7, бинарь на Pi 1 падает с «Illegal instruction».
+# Запускается под qemu-arm (--platform linux/arm/v6).
+ARG BASE
+FROM ${BASE}
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        ccache \
+        cmake \
+        libpq-dev \
+        libssl-dev \
+        pkg-config \
+        zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
