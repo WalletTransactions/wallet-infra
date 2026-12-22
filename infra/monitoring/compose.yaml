@@ -30,6 +30,21 @@
 # http://localhost:19090 (Prometheus).
 name: wallet-monitoring
 
+x-postgres-exporter: &postgres-exporter
+  image: docker.io/prometheuscommunity/postgres-exporter:v0.15.0
+  restart: "no"
+  volumes:
+    - ./postgres-exporter/queries.yaml:/etc/postgres_exporter/queries.yaml:ro
+  command:
+    - --auto-discover-databases
+    # wallet_api_it — база интеграционных тестов wallet-api: run_local.sh
+    # пересоздаёт её на каждый прогон (без pg_stat_statements), и
+    # --collector.stat_statements писал бы ошибку в журнал Postgres на
+    # каждый опрос (2026-11-04: ~76% всех логов OpenSearch).
+    - --exclude-databases=template0,template1,wallet_api_it
+    - --collector.stat_statements
+    - --extend.query-path=/etc/postgres_exporter/queries.yaml
+
 services:
   # CPU/RAM/сеть/диск ПО КОНТЕЙНЕРАМ — всех на хосте, не только контуров:
   # Jenkins (buildplatform), сам стек метрик, portainer и т.д.
@@ -111,22 +126,12 @@ services:
   # Один экспортёр на контур: роль MONITORING_POSTGRES_* своего контура (up.sh
   # подставляет её как PROD_/TEST_MONITORING_POSTGRES_*), db — по alias'у
   # db-<env> в сети контура. Порт хоста — только на 127.0.0.1.
-  postgres-exporter-prod: &postgres-exporter
-    image: docker.io/prometheuscommunity/postgres-exporter:v0.15.0
-    restart: "no"
+  # Экспортёры prod — только пока prod работает на этой машине (профиль включает up.sh).
+  postgres-exporter-prod:
+    <<: *postgres-exporter
+    profiles: [prod-on-pc]
     environment:
       DATA_SOURCE_NAME: postgresql://${PROD_MONITORING_POSTGRES_USER:?}:${PROD_MONITORING_POSTGRES_PASSWORD:?}@db-prod:5432/${PROD_MIGRATOR_POSTGRES_DB:?}?sslmode=${PROD_PG_SSLMODE:-disable}
-    volumes:
-      - ./postgres-exporter/queries.yaml:/etc/postgres_exporter/queries.yaml:ro
-    command:
-      - --auto-discover-databases
-      # wallet_api_it — база интеграционных тестов wallet-api: run_local.sh
-      # пересоздаёт её на каждый прогон (без pg_stat_statements), и
-      # --collector.stat_statements писал бы ошибку в журнал Postgres на
-      # каждый опрос (2026-11-04: ~76% всех логов OpenSearch).
-      - --exclude-databases=template0,template1,wallet_api_it
-      - --collector.stat_statements
-      - --extend.query-path=/etc/postgres_exporter/queries.yaml
     ports:
       - "127.0.0.1:19187:9187"
     networks:
@@ -147,6 +152,7 @@ services:
   # wallet-infra/compose.yaml, метрики (connected_clients, memory_used_bytes,
   # commands_processed_total и т.п.). Без depends_on — см. postgres-exporter.
   redis-exporter-prod:
+    profiles: [prod-on-pc]
     image: docker.io/oliver006/redis_exporter:v1.62.0
     restart: "no"
     environment:
@@ -237,8 +243,9 @@ services:
 
 networks:
   monitoring:
+  # Prod на Raspberry Pi — сеть спутника (up.sh).
   wallet-prod:
-    name: wallet-prod
+    name: ${PROM_PROD_NETWORK:-wallet-prod}
     external: true
   wallet-test:
     name: wallet-test

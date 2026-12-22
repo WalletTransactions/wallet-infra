@@ -5,7 +5,41 @@ SECRETS="${SECRETS:-$HOME/.config/wallet-secrets/rpi}"
 SERVICES="google-auth wallet-api wallet-report wallet-mcp wallet-gateway wallet-telegram"
 
 die() { echo "ошибка: $*" >&2; exit 1; }
-pi() { ssh -i "$PI_KEY" -o BatchMode=yes -o ConnectTimeout=20 "$PI" "$@"; }
+
+# Личного ключа нет (контейнер Jenkins) — ключ выката из setup-deploy-key.sh.
+if [[ ! -f "$PI_KEY" && -f "$SECRETS/deploy/ssh_config" ]]; then
+    pi() { ssh -F "$SECRETS/deploy/ssh_config" pi-deploy "$@"; }
+else
+    pi() { ssh -i "$PI_KEY" -o BatchMode=yes -o ConnectTimeout=20 "$PI" "$@"; }
+fi
+
+# make_pi_key <каталог> <Host> <комментарий> — отдельный ключ к Pi и ssh_config к нему.
+# HostName — адрес, а не имя: контейнер Jenkins не знает имён tailnet.
+make_pi_key() {
+    local host="${PI#*@}"
+    mkdir -p "$1"
+    [[ -f "$1/id_ed25519" ]] || ssh-keygen -q -t ed25519 -N '' -C "$3" -f "$1/id_ed25519"
+    ssh-keygen -F "$host" | grep -v '^#' > "$1/known_hosts" || die "ключа $host нет в known_hosts"
+    cat > "$1/ssh_config" <<CONF
+Host $2
+    HostName $(pi tailscale ip -4)
+    HostKeyAlias $host
+    User ${PI%@*}
+    IdentityFile $1/id_ed25519
+    IdentitiesOnly yes
+    UserKnownHostsFile $1/known_hosts
+    StrictHostKeyChecking yes
+    BatchMode yes
+    ConnectTimeout 20
+CONF
+}
+
+# authorize_script <комментарий> — команда для Pi: строка ключа из stdin заменяет
+# прежнюю строку с тем же комментарием, остальные ключи не трогаются.
+authorize_script() {
+    echo "set -euo pipefail; umask 077; f=~/.ssh/authorized_keys
+        { grep -v ' $1\$' \$f || true; cat; } > \$f.new; mv \$f.new \$f"
+}
 
 # service_vars <сервис> — BIN, UNIT, USR, PORT; у сервисов со своей базой ещё
 # MIG_DIR (каталог миграций на Pi) и DB_KEY (префикс ключей в db.env).

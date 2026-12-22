@@ -73,6 +73,7 @@ Grafana). Прочие файлы в `wallet-secrets/` (токены GitHub, у�
 | --- | --- | --- |
 | `tags.env` | теги выкатанных образов | контур не поднимется до следующего выката |
 | `infra/` | checkout выкатанного тега wallet-infra | берётся рабочая папка до выката wallet-infra |
+| `on-pi`, `satellite.net` (только prod) | prod живёт на Raspberry Pi; адреса для спутника | **удаление `on-pi` разрешает поднять старый prod** — см. «Prod на Raspberry Pi» |
 | `verified`, `history` | проверенные digest'ы и журнал выкатов | пропадёт история и список для отката |
 | `generated/` | (`generated/mtls` — 700: внутри ключи сервисов) Caddyfile, `google-auth.env`/`wallet-gateway.env`-перекрытия, сертификаты mTLS сервисов, ACL Redis, `ca/ca.crt` (публичная копия корня для `/ca.crt`) | пересоздаётся при любом вызове compose через скрипты; руками не править |
 
@@ -305,6 +306,39 @@ bash infra/env/deploy.sh test wallet-infra v0.3.0-rc.1      # описание �
 `vX.Y.Z` → prod, гейт — по коммиту тега): checkout тега, `up.sh` из него,
 smoke гейтвея; не прошло — прежний тег и `up.sh` ещё раз. Версии сервисов
 при этом не меняются — они в `tags.env`, а не в git.
+
+### Prod на Raspberry Pi
+
+Файл `~/.local/state/wallet-envs/prod/on-pi` означает, что prod живёт на Pi, а не в
+`wallet-prod` на этой машине. Его создаёт переезд (`openspec/changes/move-prod-to-pi`).
+Команды, job'ы и гейт «digest проверен в test» те же, меняется место выката
+(`deploy-pi.sh`):
+
+| Сервис | Куда | Откуда |
+| --- | --- | --- |
+| wallet-ai, wallet-docs | спутник на ПК | образ, `infra/satellite/up.sh` |
+| wallet-web | nginx на Pi | статика из того же образа, `infra/rpi/install-web.sh` |
+| остальные | systemd на Pi | артефакт `<сервис>-armv6:<тег>`, `infra/rpi/install.sh` |
+| wallet-infra | спутник на ПК | checkout тега; юниты и nginx Pi ставят скрипты `infra/rpi` руками |
+
+- Артефакт ARMv6 обязан быть собран из того же коммита, что и проверенный образ.
+  Пока его нет, `release-watch.sh` ждёт и пишет «артефакта ARMv6 ещё нет».
+- Перед миграциями Pi снимает дамп (`wallet-backup.service`). Новый бинарник не поднялся
+  или smoke не прошёл — возвращается прежний, в `history` строка `failed`.
+- Pi недоступна — выкат падает без записи в `history` и повторится сам.
+- `up.sh prod` и всё, что запускает `wallet-prod`, отказывает: второй prod со старыми
+  данными стёр бы операции на телефонах. Убирать файл можно, только если prod на Pi
+  остановлен, а его данные перенесены обратно.
+- `backup.sh prod` дампит только `ai` из спутника, остальное — job `rpi-backup`.
+  `mtls-check.sh prod` всегда отвечает «сертификатов нет».
+- Мониторинг после создания или удаления файла перезапустить:
+  `bash infra/monitoring/up.sh`.
+
+Jenkins ходит на Pi ключом из `~/.config/wallet-secrets/rpi/deploy`. Создать или
+перевыпустить (удалив старый файл): `bash infra/rpi/setup-deploy-key.sh`. Ключ даёт полный
+доступ пользователя `ivan` на Pi, но принимается только с адреса ПК в Tailscale.
+Адреса ПК и Pi контейнер Jenkins берёт из `prod/satellite.net` — файл пишет
+`infra/satellite/up.sh` при запуске на самом ПК.
 
 ### Новый сервис в контуре
 
@@ -849,7 +883,9 @@ bash infra/env/test-refresh.sh
 2. базы auth, wallet, telegram, ai test удаляет (`DROP ... WITH (FORCE)`) и
    создаёт заново `init-db.sh`;
 3. снимает `pg_dump -Fc` каждой базы prod ролью `dumper` (только чтение) и
-   потоком отдаёт в `pg_restore` test — файла на диске не остаётся;
+   потоком отдаёт в `pg_restore` test — файла на диске не остаётся. Prod на Pi: auth,
+   wallet и telegram идут с Pi, ai — из спутника, дампы Postgres 17 переводятся в SQL
+   для 16 (`pg-transfer.sh`);
 4. накатывает миграции test (из образов, выкатанных в test) поверх схемы prod;
 5. вычищает то, что принадлежит prod:
    - `telegram_links` (база auth) — привязки Telegram к пользователям;

@@ -35,7 +35,18 @@ BASES=(auth wallet telegram ai)
 env_init prod
 env_check_secrets
 env_check_tags
-prod_db="$(env_compose ps -q db)"
+if env_prod_on_pi; then
+    # auth, wallet, telegram — с Pi, ai — из спутника; оба на Postgres 17.
+    source "$WALLET_INFRA_DIR/infra/rpi/lib.sh"
+    source "$WALLET_INFRA_DIR/infra/env/pg-transfer.sh"
+    pi true || die "Pi недоступна"
+    from_pi=1
+    prod_db="$(docker ps -q --filter label=com.docker.compose.project=wallet-satellite \
+        --filter label=com.docker.compose.service=db)"
+else
+    from_pi=0
+    prod_db="$(env_compose ps -q db)"
+fi
 [[ -n "$prod_db" ]] || die "db контура prod не запущена"
 set -a
 # shellcheck disable=SC1091
@@ -97,6 +108,16 @@ docker exec "$test_db" sh /docker-entrypoint-initdb.d/init-db.sh >/dev/null
 
 for base in "${BASES[@]}"; do
     echo "==> prod ${prod_name[$base]} → test ${test_name[$base]}"
+    if [[ $from_pi == 1 ]]; then
+        if [[ "$base" == ai ]]; then
+            PGPASSWORD="$dump_pw" docker exec -e PGPASSWORD "$prod_db" \
+                pg_dump -h 127.0.0.1 -U "$dump_user" -d "${prod_name[$base]}" -Fc
+        else
+            pi_dump "$(db_value "${base^^}_POSTGRES_DB")"
+        fi | restore_pg17 "$test_db" "${test_name[$base]}"
+        tpsql postgres <<<"${db_grants[$base]}"
+        continue
+    fi
     # Пароль dumper — через окружение docker exec (-e без значения).
     PGPASSWORD="$dump_pw" docker exec -e PGPASSWORD "$prod_db" \
         pg_dump -h 127.0.0.1 -U "$dump_user" -d "${prod_name[$base]}" -Fc \

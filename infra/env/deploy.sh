@@ -24,6 +24,8 @@
 #   7. не прошло — прежний тег обратно и compose up, job падает;
 #      прошло — digest в verified (для test — пропуск в prod), строка в history.
 #
+# prod на Raspberry Pi (файл <state>/prod/on-pi): шаги 1–3 те же, дальше — deploy-pi.sh.
+#
 # wallet-infra: checkout git-тега в <state>/<env>/infra (оттуда дальше берут
 # compose.yaml все скрипты контура), up.sh из него, smoke гейтвея; не прошло —
 # прежний тег и up.sh ещё раз. Теги сервисов при этом не меняются: они в
@@ -161,6 +163,16 @@ prune_images() {
     done < <(docker images "ghcr.io/wallettransactions/$svc" --format '{{.Tag}}')
 }
 
+# apply_infra <checkout> — поднять контур по описанию из checkout'а. У prod на Pi это спутник:
+# юниты и nginx самой Pi меняют install.sh, install-web.sh и setup-*.sh.
+apply_infra() {
+    if env_prod_on_pi; then
+        bash "$1/infra/satellite/up.sh"
+    else
+        bash "$1/infra/env/up.sh" "$ENV_NAME" && smoke_gateway
+    fi
+}
+
 deploy_infra() {
     local git_tag="v$image_tag" checkout="$STATE_DIR/infra" prev="" commit
     local repo="${WALLET_INFRA_REPO:-https://github.com/WalletTransactions/wallet-infra.git}"
@@ -185,7 +197,7 @@ deploy_infra() {
     # smoke — по compose.yaml выкатываемого тега (при первом выкате lib.sh
     # ещё смотрел в рабочую папку: checkout'а не было).
     COMPOSE_DIR="$checkout"
-    if bash "$checkout/infra/env/up.sh" "$ENV_NAME" && smoke_gateway; then
+    if apply_infra "$checkout"; then
         mark_verified "git:$commit" wallet-infra "$git_tag"
         log_history wallet-infra "$git_tag" "git:$commit" ok
         echo "==> [$ENV_NAME] wallet-infra $git_tag выкачен"
@@ -195,7 +207,7 @@ deploy_infra() {
     echo "==> [$ENV_NAME] wallet-infra $git_tag не прошёл — возвращаю ${prev:-(нечего)}" >&2
     if [[ -n "$prev" ]]; then
         git -C "$checkout" checkout -q --detach "$prev"
-        bash "$checkout/infra/env/up.sh" "$ENV_NAME" \
+        apply_infra "$checkout" \
             || echo "ВНИМАНИЕ: прежний $prev тоже не поднялся — контур требует внимания" >&2
         log_history wallet-infra "$git_tag" "git:$commit" "failed, rolled back to $prev"
     else
@@ -223,13 +235,20 @@ digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{en
     | grep "^ghcr.io/wallettransactions/$service@" | head -n1)"
 digest="${digest#*@}"
 [[ -n "$digest" ]] || die "у $image нет digest из registry"
-env_mtls_check_images "$service:$image_tag" # режим mTLS включён — образ должен его поддерживать (D8)
+env_prod_on_pi || env_mtls_check_images "$service:$image_tag" # режим mTLS включён — образ должен его поддерживать (D8)
 revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null || true)"
 echo "    digest $digest"
 
 if [[ "$ENV_NAME" == "prod" && $rollback -eq 0 ]]; then
     grep -q "^$digest " "$verified_test" 2>/dev/null \
         || die "digest не проверен в test: $service $image_tag ($digest)"
+fi
+
+if env_prod_on_pi; then
+    # shellcheck source=infra/env/deploy-pi.sh
+    source "$WALLET_INFRA_DIR/infra/env/deploy-pi.sh"
+    deploy_to_pi
+    exit 0
 fi
 
 base=""

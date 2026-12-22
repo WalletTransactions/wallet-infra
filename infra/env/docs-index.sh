@@ -44,6 +44,8 @@ if [[ "${1:-}" == satellite ]]; then
     ENV_NAME=satellite
 else
     env_init "${1:-}"
+    # Job передаёт prod: после переезда его wallet-docs — в спутнике.
+    ! env_prod_on_pi || ENV_NAME=satellite
 fi
 target="${2:-}"
 [[ -n "$target" ]] || usage

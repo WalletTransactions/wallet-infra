@@ -18,6 +18,8 @@ source "$HERE/lib.sh"
 
 SVC="${1:-}"; [[ -n "$SVC" && -n "${2:-}" ]] || die "usage: install.sh <сервис> <версия> | <сервис> --from <каталог>"
 service_vars "$SVC"
+# --no-migrate — откат на прежнюю версию: миграции не откатываются и не накатываются.
+[[ "${*: -1}" != --no-migrate ]] || MIG_DIR=""
 TMP="$(mktemp -d)"
 cid=""
 cleanup() { [[ -z "$cid" ]] || docker rm "$cid" >/dev/null; rm -rf "$TMP"; }
@@ -38,8 +40,13 @@ else
     [[ -z "$MIG_DIR" ]] || docker cp -q "$cid:/migrations" "$TMP/pkg/"
 fi
 [[ -s "$TMP/pkg/$BIN" ]] || die "в артефакте нет $BIN"
-attrs="$(readelf -A "$TMP/pkg/$BIN")"
-grep -q "Tag_CPU_arch: v6" <<< "$attrs" || die "$BIN собран не под ARMv6"
+# В контейнере Jenkins readelf нет; артефакты ghcr уже проверил CI.
+if command -v readelf >/dev/null; then
+    attrs="$(readelf -A "$TMP/pkg/$BIN")"
+    grep -q "Tag_CPU_arch: v6" <<< "$attrs" || die "$BIN собран не под ARMv6"
+elif [[ -z "$expect" ]]; then
+    die "--from требует readelf (binutils)"
+fi
 
 [[ -s "$SECRETS/$SVC.env" ]] || die "нет $SECRETS/$SVC.env — запустите make-env.sh"
 cp "$SECRETS/$SVC.env" "$TMP/pkg/service.env"

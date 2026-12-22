@@ -32,6 +32,11 @@ if [[ "${1:-}" == "--label" ]]; then
 fi
 [[ "$label" =~ ^[A-Za-z0-9._-]+$ ]] || die "метка '$label' — только буквы, цифры, точка, дефис, подчёркивание"
 bases=("$@")
+if env_prod_on_pi; then
+    # auth, wallet и telegram дампит сама Pi (infra/rpi/setup-backup.sh); здесь — спутник.
+    [[ ${#bases[@]} -gt 0 ]] || bases=(ai)
+    [[ "${bases[*]}" == ai ]] || die "prod на Raspberry Pi — отсюда дампится только ai"
+fi
 [[ ${#bases[@]} -gt 0 ]] || bases=(auth wallet telegram ai)
 for base in "${bases[@]}"; do
     [[ "$base" != "docs" ]] || die "индекс docs не бэкапится — он пересобирается заливкой (infra/env/docs-index.sh)"
@@ -52,7 +57,12 @@ set +a
 [[ -n "${DUMPER_POSTGRES_USER:-}" && -n "${DUMPER_POSTGRES_PASSWORD:-}" ]] \
     || die "в $SECRETS_DIR/db.env нет DUMPER_POSTGRES_USER/DUMPER_POSTGRES_PASSWORD"
 
-db_container="$(env_compose ps -q db)"
+if env_prod_on_pi; then
+    db_container="$(docker ps -q --filter label=com.docker.compose.project=wallet-satellite \
+        --filter label=com.docker.compose.service=db)"
+else
+    db_container="$(env_compose ps -q db)"
+fi
 [[ -n "$db_container" ]] || die "db контура $ENV_NAME не запущена"
 
 stamp="$(date +%Y%m%dT%H%M%S)"

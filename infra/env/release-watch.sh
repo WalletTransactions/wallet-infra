@@ -107,6 +107,12 @@ for svc in "${!WALLET_SERVICE_PORT[@]}"; do
                 note "prod $svc $want (${d:-digest ?}) — ещё не проверен в test"
                 continue
             fi
+            # prod на Pi: ARMv6 собирается дольше образа, до его появления не катим.
+            if [[ -f "$STATE_ROOT/prod/on-pi" && ! "$svc" =~ ^wallet-(ai|docs|web)$ ]] \
+                    && ! digest "$svc-armv6" "$want" 2>/dev/null | grep -q .; then
+                note "prod $svc $want — артефакта ARMv6 ещё нет"
+                continue
+            fi
         fi
         note "$env_name $svc: ${cur:-(нет)} → $want"
         echo "$env_name $svc $want"

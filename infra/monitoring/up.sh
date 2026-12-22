@@ -83,6 +83,13 @@ while IFS='=' read -r key value; do
 done < <(bash "$MONITORING_DIR/gen-scrape-config.sh")
 echo "==> scrape-конфиг сервисов: $PROM_SCRAPE_DIR (mTLS: test=${PROM_MTLS_TEST_DIR##*/}, prod=${PROM_MTLS_PROD_DIR##*/})"
 
+if [[ -f "${WALLET_STATE_ROOT:-$HOME/.local/state/wallet-envs}/prod/on-pi" ]]; then
+    export PROM_PROD_NETWORK=wallet-satellite_satellite
+    # Профиль только прячет сервисы; работавшие до переезда экспортёры нужно убрать.
+    docker compose -f "$MONITORING_DIR/compose.yaml" --profile prod-on-pc rm -sf postgres-exporter-prod redis-exporter-prod
+else
+    export COMPOSE_PROFILES=prod-on-pc
+fi
 docker compose -f "$MONITORING_DIR/compose.yaml" up -d --remove-orphans
 
 # Пароль admin — из monitoring.env и для уже существующего тома grafana-data.
