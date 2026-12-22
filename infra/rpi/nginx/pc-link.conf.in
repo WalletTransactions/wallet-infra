@@ -12,6 +12,7 @@ proxy_buffering off;
 proxy_request_buffering off;
 # Предел тела уже проверил wallet-gateway.
 client_max_body_size 0;
+charset utf-8;
 
 server {
     listen 127.0.0.1:8087;
@@ -19,6 +20,9 @@ server {
         proxy_pass http://@PC_IP@:18087;
         proxy_read_timeout 300s;
     }
+    # Недоступный апстрим для клиентов — всегда 502, как у wallet-gateway.
+    error_page 502 504 @pc_off;
+    location @pc_off { default_type text/plain; return 502 "gateway: сервис недоступен"; }
 }
 server {
     listen 127.0.0.1:8089;
@@ -26,6 +30,9 @@ server {
         proxy_pass http://@PC_IP@:18089;
         proxy_read_timeout 300s;
     }
+    # Недоступный апстрим для клиентов — всегда 502, как у wallet-gateway.
+    error_page 502 504 @pc_off;
+    location @pc_off { default_type text/plain; return 502 "gateway: сервис недоступен"; }
 }
 
 # --- pc-only: что нужно сервисам ПК от Pi. Пускает один узел; его адрес в Tailscale
