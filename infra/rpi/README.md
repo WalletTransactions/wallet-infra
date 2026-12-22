@@ -74,3 +74,18 @@ bash infra/env/pi-backup-pull.sh
    `<база>_before_restore` до следующего восстановления.
 
 Сессии в Redis не меняются, входить заново не нужно.
+
+## Спутник на ПК
+
+wallet-ai и wallet-docs контура prod работают на ПК отдельным проектом
+`wallet-satellite` (`compose.satellite.yaml`). ПК выключен — prod работает без ИИ и
+справки, запросы к ним получают 502.
+
+```
+bash infra/satellite/install-service.sh        # автозапуск при включении ПК
+bash infra/satellite/up.sh                     # поднять или обновить
+bash infra/satellite/up.sh compose ps          # docker compose спутника
+bash infra/env/docs-index.sh satellite all     # залить индекс справки
+```
+
+Чату и разбору трат нужна модель в LM Studio: `bash wallet-ai/scripts/lms-load.sh`.

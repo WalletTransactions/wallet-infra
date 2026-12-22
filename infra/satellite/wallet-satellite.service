@@ -1,0 +1,15 @@
+# Пользовательская служба: спутник prod после загрузки ПК. Ставит install-service.sh.
+[Unit]
+Description=WalletTransactions: спутник prod на ПК (wallet-ai, wallet-docs)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash @ROOT@/infra/satellite/up.sh
+# Docker и диск DATA после загрузки готовы не сразу.
+Restart=on-failure
+RestartSec=20
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

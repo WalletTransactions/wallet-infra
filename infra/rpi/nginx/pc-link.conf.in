@@ -3,8 +3,18 @@
 
 # --- pc-proxy: wallet-ai и wallet-docs живут на ПК, сервисы Pi видят их на loopback.
 # Короткий таймаут соединения: без него при выключенном ПК запрос висел бы в gateway
-# до 10 с. 2 с, а не 1: переживает одну потерянную SYN (повтор через секунду).
-proxy_connect_timeout 2s;
+# до 10 с. 1,5 с, а не 1: переживает одну потерянную SYN (повтор через секунду).
+# После отказа nginx 15 с не пробует ПК снова и отвечает сразу. Помечать узел
+# недоступным он умеет, только когда есть запасной, поэтому запасной — закрытый порт.
+proxy_connect_timeout 1500ms;
+upstream pc_ai {
+    server @PC_IP@:18087 max_fails=1 fail_timeout=15s;
+    server 127.0.0.1:9 backup;
+}
+upstream pc_docs {
+    server @PC_IP@:18089 max_fails=1 fail_timeout=15s;
+    server 127.0.0.1:9 backup;
+}
 proxy_http_version 1.1;
 proxy_set_header Connection "";
 # Чат отвечает потоком событий; тела не складываются во временные файлы на карте.
@@ -17,7 +27,7 @@ charset utf-8;
 server {
     listen 127.0.0.1:8087;
     location / {
-        proxy_pass http://@PC_IP@:18087;
+        proxy_pass http://pc_ai;
         proxy_read_timeout 300s;
     }
     # Недоступный апстрим для клиентов — всегда 502, как у wallet-gateway.
@@ -27,7 +37,7 @@ server {
 server {
     listen 127.0.0.1:8089;
     location / {
-        proxy_pass http://@PC_IP@:18089;
+        proxy_pass http://pc_docs;
         proxy_read_timeout 300s;
     }
     # Недоступный апстрим для клиентов — всегда 502, как у wallet-gateway.
