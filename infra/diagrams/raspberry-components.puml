@@ -1,0 +1,79 @@
+@startuml
+title Prod на Raspberry Pi и спутник на ПК (необязательный вариант)
+left to right direction
+skinparam componentStyle rectangle
+
+actor "Android, браузер,\nMCP-клиенты" as client
+cloud "Telegram" as tg
+cloud "ghcr.io\n<сервис>-armv6" as ghcr
+
+node "Raspberry Pi 1 B — всегда включена\nsystemd, без Docker" as pi {
+  component "tailscale serve\nHTTPS :8443" as ts
+  component "wallet-gateway :8090" as gw
+  component "google-auth :8080\nслужебный порт :8081" as auth
+  component "wallet-api :8082" as api
+  component "wallet-report :8084" as report
+  component "wallet-mcp :8088" as mcp
+  component "wallet-telegram :8086" as bot
+  component "nginx: wallet-web :8083" as web
+  component "nginx pc-proxy\n:8087 ai, :8089 docs" as proxy
+  component "nginx pc-only :18080\nтолько адрес ПК" as only
+  database "PostgreSQL 17" as pg
+  database "Redis, AOF" as redis
+  component "wallet-backup\nраз в сутки" as backup
+  component "journald в памяти, 32 МБ" as journal
+}
+
+node "ПК — включён не всегда" as pc {
+  package "wallet-satellite" {
+    component "wallet-ai :18087" as ai
+    component "wallet-docs :18089" as docs
+    database "PostgreSQL 17 + pgvector" as pgv
+  }
+  component "LM Studio" as lm
+  component "Jenkins" as jenkins
+  package "wallet-logging (по желанию)" {
+    component "pi-journal" as pj
+    component "Fluent Bit, OpenSearch" as os
+  }
+  folder "wallet-backups/rpi" as copies
+}
+
+client --> ts
+ts --> gw
+gw --> auth
+gw --> api
+gw --> report
+gw --> mcp
+gw --> web
+gw ..> proxy : /api/ai, /api/docs
+bot --> tg : long polling
+bot --> auth
+bot --> api
+bot --> report
+bot ..> proxy
+mcp --> auth : обмен токена
+mcp --> report
+auth --> redis
+auth --> pg
+api --> pg
+report --> pg : только чтение
+bot --> pg
+proxy ..> ai : ПК выключен: 502
+proxy ..> docs
+ai ..> only : JWKS, обмен, отчёты, MCP
+docs ..> only : JWKS
+only --> auth
+only --> report
+only --> mcp
+ai --> pgv
+docs --> pgv
+ai --> lm
+docs --> lm
+backup --> pg
+copies ..> backup : Jenkins, раз в час, SSH
+jenkins ..> pi : выкат, SSH
+ghcr --> jenkins
+pj ..> journal : SSH
+pj --> os
+@enduml

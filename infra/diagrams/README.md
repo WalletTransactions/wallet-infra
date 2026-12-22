@@ -41,6 +41,10 @@ TLS-прокси — 8443 / 8444.
   Telegram, счётчиков неудачных входов; ACL на test) и wallet-web (nginx),
   который сам JWT не трогает — включая приём `/join/<token>` через
   SPA-фолбэк `try_files`.
+- **`raspberry-components.puml`** — необязательный вариант prod: сервисы на Raspberry Pi
+  под systemd, спутник `wallet-satellite` на ПК, nginx между ними в обе стороны, бэкап,
+  выкат и сбор логов. Остальные схемы описывают контур в Docker (сейчас это test); связи
+  сервисов в обоих вариантах те же, mTLS и tls-proxy на Pi нет.
 - **`internal-mtls-components.puml`** — взаимный TLS внутри контура (change
   `add-internal-mtls`, ещё открыт): CA контура и `mtls.sh` (сертификаты
   сервисов на 30 дней, read-only монтирование), что идёт по mTLS (вызовы между
