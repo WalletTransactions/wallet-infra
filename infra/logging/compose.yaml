@@ -127,6 +127,8 @@ services:
       - /run/log/journal:/run/log/journal:ro
       - ./fluent-bit.conf:/fluent-bit/etc/fluent-bit.conf:ro
       - ./parsers.conf:/fluent-bit/etc/parsers.conf:ro
+      - ./pi.lua:/fluent-bit/etc/pi.lua:ro
+      - pi-journal:/pi:ro
       # Курсор journald (DB в fluent-bit.conf) — переживает пересоздание
       # контейнера, чтобы после простоя стека дочитать пропущенные логи.
       - fluent-bit-state:/fluent-bit/state
@@ -134,7 +136,22 @@ services:
       opensearch-init:
         condition: service_completed_successfully
 
+  # Prod на Raspberry Pi: забирает журнал платы, пока стек поднят (pi-journal.sh). Ключ
+  # умеет только читать журнал сервисов; нет ключа — контейнер ничего не делает.
+  pi-journal:
+    image: docker.io/alpine/git:2.49.1   # alpine с ssh-клиентом
+    restart: "no"
+    init: true
+    mem_limit: 64m
+    entrypoint: ["sh", "/pi-journal.sh", "${WALLET_SECRETS_ROOT:-/home/ivan/.config/wallet-secrets}/rpi/logs"]
+    volumes:
+      - ./pi-journal.sh:/pi-journal.sh:ro
+      # Путь тот же, что на хосте: на него ссылается ssh_config.
+      - ${WALLET_SECRETS_ROOT:-/home/ivan/.config/wallet-secrets}/rpi/logs:${WALLET_SECRETS_ROOT:-/home/ivan/.config/wallet-secrets}/rpi/logs:ro
+      - pi-journal:/pi
+
 volumes:
+  pi-journal:
   # Явное имя — том достался от времён, когда логи жили в общем проекте
   # "servers"; так накопленные индексы переехали вместе со стеком.
   opensearch-data:

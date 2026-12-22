@@ -75,6 +75,23 @@ bash infra/env/pi-backup-pull.sh
 
 Сессии в Redis не меняются, входить заново не нужно.
 
+## Логи
+
+Сервисы пишут в журнал Pi. Он живёт в памяти, до 32 МБ: карта не изнашивается, но
+перезагрузка его стирает. В спокойный день этого хватает на пару суток, частые выкаты и
+входы по SSH вытесняют старое быстрее.
+
+Пока на ПК поднят стек логов (`docker compose -f infra/logging/compose.yaml up -d`),
+контейнер `pi-journal` забирает журнал в OpenSearch: сначала пропущенное, дальше вживую.
+Стек выключен — записи ждут на Pi, вытесненное новыми пропадает. В Dashboards это
+`env: prod` и `host: pi`.
+
+```bash
+bash infra/rpi/setup-logs.sh                                    # ключ и размер журнала, один раз
+docker compose -f infra/logging/compose.yaml logs pi-journal    # подключился ли
+ssh ivan@<pi> 'journalctl -u "wallet-*" -f -o cat'              # вживую без стека
+```
+
 ## Переезд prod с ПК
 
 ```bash

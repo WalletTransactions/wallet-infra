@@ -111,6 +111,7 @@ HTTPS — необязательный TLS-прокси контура (prod `:8
 
 ```bash
 docker compose -f infra/logging/compose.yaml up -d      # OpenSearch Dashboards: http://localhost:15601
+                                                        # логи prod с Raspberry Pi забирает сам (infra/rpi/README.md)
 bash infra/monitoring/up.sh                             # Grafana: http://localhost:13000, Prometheus: http://localhost:19090
 ```
 
