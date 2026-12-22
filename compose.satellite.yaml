@@ -37,7 +37,6 @@ services:
       DUMPER_POSTGRES_PASSWORD: ${DUMPER_POSTGRES_PASSWORD:?}
     volumes:
       - db-data:/var/lib/postgresql/data
-      - ./infra/satellite/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
     healthcheck:
       # -h: временный сервер первого запуска слушает только сокет.
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${MIGRATOR_POSTGRES_USER} -d postgres"]
@@ -47,6 +46,10 @@ services:
 
   wallet-ai:
     <<: *service
+    # Alias — для Prometheus (infra/monitoring), он сидит в сетях обоих контуров.
+    networks:
+      satellite:
+        aliases: [wallet-ai-prod]
     image: ghcr.io/wallettransactions/wallet-ai:${WALLET_AI_TAG:?}
     mem_limit: 64m
     env_file:
@@ -78,6 +81,9 @@ services:
 
   wallet-docs:
     <<: *service
+    networks:
+      satellite:
+        aliases: [wallet-docs-prod]
     image: ghcr.io/wallettransactions/wallet-docs:${WALLET_DOCS_TAG:?}
     mem_limit: 384m
     env_file:

@@ -20,14 +20,21 @@ source "$ROOT/infra/satellite/satellite.env"
 WALLET_SECRETS_DIR="$SECRETS"
 set +a
 
-# После загрузки ПК Tailscale получает адрес не сразу, а порты вешаются на него.
-for _ in $(seq 60); do
-    PC_IP="$(tailscale ip -4 2>/dev/null | head -n1)" && [[ -n "$PC_IP" ]] && ip -4 -o addr | grep -qF " $PC_IP/" && break
-    PC_IP=""
-    sleep 2
-done
-[[ -n "$PC_IP" ]] || die "Tailscale не поднялся за 2 минуты"
-PI_IP="${PI_IP:-$(tailscale ip -4 "$PI_NODE")}" || die "узла $PI_NODE нет в Tailscale"
+NET="$(dirname "$TAGS")/satellite.net"
+if ! command -v tailscale >/dev/null && [[ -f "$NET" ]]; then
+    # Контейнер Jenkins: адреса — от последнего запуска на самом ПК.
+    source "$NET"
+else
+    # После загрузки ПК Tailscale получает адрес не сразу, а порты вешаются на него.
+    for _ in $(seq 60); do
+        PC_IP="$(tailscale ip -4 2>/dev/null | head -n1)" && [[ -n "$PC_IP" ]] && ip -4 -o addr | grep -qF " $PC_IP/" && break
+        PC_IP=""
+        sleep 2
+    done
+    [[ -n "$PC_IP" ]] || die "Tailscale не поднялся за 2 минуты"
+    PI_IP="${PI_IP:-$(tailscale ip -4 "$PI_NODE")}" || die "узла $PI_NODE нет в Tailscale"
+    printf 'PC_IP=%s\nPI_IP=%s\n' "$PC_IP" "$PI_IP" > "$NET"
+fi
 export PC_IP PI_URL="http://$PI_IP:$PI_PORT"
 
 dc() {
@@ -41,8 +48,9 @@ if [[ "${1:-}" == compose ]]; then
 fi
 
 dc up -d --wait db
-# Идемпотентно: скрипт из initdb.d сам выполняется только на пустом томе.
-dc exec -T db sh /docker-entrypoint-initdb.d/init-db.sh
+# Роли и базы. Не через initdb.d: git при смене ветки пересоздаёт файл, и он пропадал
+# бы из работающего контейнера. Секретов в тексте нет, они в окружении контейнера.
+dc exec -T db sh -c "$(cat "$ROOT/infra/satellite/init-db.sh")" </dev/null
 
 # migrate <ключ базы> <сервис> — миграции из образа сервиса, как infra/env/migrate.sh.
 migrate() {
@@ -65,8 +73,11 @@ migrate() {
     docker volume rm -f "$volume" >/dev/null
     [[ $rc -eq 0 ]] || die "миграции $1 не прошли"
 }
-migrate ai wallet-ai
-migrate docs wallet-docs
+# SATELLITE_MIGRATE=0 — откат версии (deploy-pi.sh): миграции не откатываются.
+if [[ "${SATELLITE_MIGRATE:-1}" == 1 ]]; then
+    migrate ai wallet-ai
+    migrate docs wallet-docs
+fi
 
 dc up -d --wait
 dc ps --format '{{.Name}} {{.Status}}'

@@ -76,6 +76,12 @@ env_init() {
     fi
 }
 
+# env_prod_on_pi — prod работает на Raspberry Pi, а не в wallet-prod на этой машине.
+# Признак ставит скрипт переезда (openspec/changes/move-prod-to-pi).
+env_prod_on_pi() {
+    [[ "$ENV_NAME" == prod && -f "$STATE_ROOT/prod/on-pi" ]]
+}
+
 # env_check_secrets — все файлы секретов на месте, каталог 700, *.env 600.
 # jwt_signing_key.pem — 644: его bind-монтирует в google-auth, а там процесс
 # работает под appuser (uid 999), не владельцем файла. Других пользователей
@@ -166,6 +172,9 @@ env_lock() {
 # TLS-производные (профиль tls, привязка порта гейтвея, generated/*.env,
 # Caddyfile) выводятся здесь, на каждый вызов, — см. tls.sh.
 env_compose() {
+    # Второй prod со старыми данными стёр бы операции на телефонах, поэтому после
+    # переезда wallet-prod не поднимается ничем. Осознанный возврат — убрать признак.
+    ! env_prod_on_pi || die "prod работает на Raspberry Pi — проект wallet-prod не используется ($STATE_ROOT/prod/on-pi)"
     env_tls_prepare
     env_mtls_prepare
     env_redis_prepare

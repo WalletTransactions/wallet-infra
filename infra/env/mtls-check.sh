@@ -22,6 +22,11 @@ elif [[ -n "${2:-}" ]]; then
     die "mtls-check: неизвестный аргумент '$2' (--log ok|failed)"
 fi
 
+if env_prod_on_pi; then
+    echo "prod на Raspberry Pi — сертификатов mTLS нет"
+    exit 0
+fi
+
 rc=0
 env_mtls_check || rc=$?
 if [[ -n "$log" ]]; then

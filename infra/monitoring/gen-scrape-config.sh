@@ -38,7 +38,12 @@ SERVICES=(
     "wallet-docs:8089:8089"
 )
 
+# Prod на Raspberry Pi (<state>/prod/on-pi): на ПК от него остаётся спутник — wallet-ai и
+# wallet-docs по обычному HTTP; остальные цели были бы постоянно down.
+on_pi() { [[ "$1" == prod && -f "$STATE_ROOT/prod/on-pi" ]]; }
+
 mtls_on() {
+    ! on_pi "$1" || return 1
     local env="$1" f="$STATE_ROOT/$1/infra/infra/env/$1.env"
     [[ -f "$f" ]] && [[ "$(sed -n 's/^WALLET_INTERNAL_MTLS=//p' "$f" | tail -n1)" == "true" ]]
 }
@@ -65,6 +70,7 @@ tmp="$(mktemp "$OUT_DIR/services.yml.XXXXXX")"
         fi
         for entry in "${SERVICES[@]}"; do
             IFS=: read -r svc port mport <<<"$entry"
+            ! on_pi "$env" || [[ "$svc" == wallet-ai || "$svc" == wallet-docs ]] || continue
             use_tls=$tls
             p="$port"
             [[ $use_tls -eq 1 ]] && p="$mport"
@@ -83,6 +89,17 @@ tmp="$(mktemp "$OUT_DIR/services.yml.XXXXXX")"
             echo "      - target_label: job"
             echo "        replacement: $svc"
         done
+        if [[ "$env" == prod ]] && ! on_pi prod; then
+            for entry in postgres-exporter:9187 redis-exporter:9121; do
+                echo "  - job_name: ${entry%:*}-prod"
+                echo "    static_configs:"
+                echo "      - targets: [\"${entry%:*}-prod:${entry#*:}\"]"
+                echo "        labels: {env: prod}"
+                echo "    relabel_configs:"
+                echo "      - target_label: job"
+                echo "        replacement: ${entry%:*}"
+            done
+        fi
     done
 } > "$tmp"
 chmod 644 "$tmp"
