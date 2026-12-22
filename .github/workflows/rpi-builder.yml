@@ -69,7 +69,8 @@ jobs:
               --build-arg "BASE=rpios-base:${PI_OS_DATE}" \
               --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
               --label "org.opencontainers.image.revision=${{ github.sha }}" \
-              -t "${IMAGE}:trixie" -t "${IMAGE}:trixie-${PI_OS_DATE}" infra/rpi/builder
+              -t "${IMAGE}:trixie" -t "${IMAGE}:trixie-${PI_OS_DATE}" \
+              -f infra/rpi/builder/Containerfile infra/rpi/builder
 
       - name: Check ABI
         run: |
