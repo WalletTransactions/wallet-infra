@@ -13,6 +13,7 @@ systemd, вход один — `tailscale serve` (:8443) → wallet-gateway. П�
 | `bash infra/rpi/install.sh <сервис> <версия>` | артефакт из ghcr → миграции → бинарник → проверка; не поднялся — возврат прежнего |
 | `bash infra/rpi/rollback.sh <сервис>` | вернуть предыдущий бинарник (схема базы не откатывается) |
 | `bash infra/rpi/install-web.sh` | статика wallet-web и nginx |
+| `bash infra/rpi/setup-pc-link.sh` | wallet-ai и wallet-docs с ПК и служебный вход на Pi только для ПК |
 | `bash infra/rpi/setup-redis.sh` | сохранять сессии в Redis на карту (AOF) |
 | `bash infra/rpi/setup-backup.sh` | суточный дамп баз на самой Pi |
 | `bash infra/rpi/backup.sh` | разовый дамп на ПК |

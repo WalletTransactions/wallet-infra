@@ -1,0 +1,50 @@
+# Связь Pi и ПК (спека pc-satellite). Ставит infra/rpi/setup-pc-link.sh,
+# @PI_IP@ и @PC_IP@ — адреса узлов в Tailscale. Трафик уже шифрует WireGuard.
+
+# --- pc-proxy: wallet-ai и wallet-docs живут на ПК, сервисы Pi видят их на loopback.
+# Короткий таймаут соединения: без него при выключенном ПК запрос висел бы в gateway
+# до 10 с. 2 с, а не 1: переживает одну потерянную SYN (повтор через секунду).
+proxy_connect_timeout 2s;
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+# Чат отвечает потоком событий; тела не складываются во временные файлы на карте.
+proxy_buffering off;
+proxy_request_buffering off;
+# Предел тела уже проверил wallet-gateway.
+client_max_body_size 0;
+charset utf-8;
+
+server {
+    listen 127.0.0.1:8087;
+    location / {
+        proxy_pass http://@PC_IP@:18087;
+        proxy_read_timeout 300s;
+    }
+    # Недоступный апстрим для клиентов — всегда 502, как у wallet-gateway.
+    error_page 502 504 = @pc_off;
+    location @pc_off { default_type text/plain; return 502 "gateway: сервис недоступен"; }
+}
+server {
+    listen 127.0.0.1:8089;
+    location / {
+        proxy_pass http://@PC_IP@:18089;
+        proxy_read_timeout 300s;
+    }
+    # Недоступный апстрим для клиентов — всегда 502, как у wallet-gateway.
+    error_page 502 504 = @pc_off;
+    location @pc_off { default_type text/plain; return 502 "gateway: сервис недоступен"; }
+}
+
+# --- pc-only: что нужно сервисам ПК от Pi. Пускает один узел; его адрес в Tailscale
+# привязан к ключу узла. Перечислены только нужные пути, остальное — 404.
+server {
+    listen @PI_IP@:18080;
+    allow @PC_IP@;
+    deny all;
+
+    location = /.well-known/jwks.json  { proxy_pass http://127.0.0.1:8080; }
+    location = /internal/token/exchange { proxy_pass http://127.0.0.1:8081; }
+    location /api/mcp/                 { proxy_pass http://127.0.0.1:8088; proxy_read_timeout 300s; }
+    location /api/reports/             { proxy_pass http://127.0.0.1:8084; proxy_read_timeout 300s; }
+    location / { return 404; }
+}
