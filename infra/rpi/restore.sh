@@ -77,10 +77,11 @@ if [[ -f "$stage/expected" ]]; then
 fi
 
 for unit in wallet-gateway wallet-telegram wallet-mcp wallet-report wallet-api wallet-google-auth; do
-    ! systemctl is-active -q "$unit" || stopped=("$unit" "${stopped[@]}")
+    # Включённые, а не работающие: после аварии службы могут уже стоять, а в конце нужны все.
+    ! systemctl is-enabled -q "$unit" 2>/dev/null || stopped=("$unit" "${stopped[@]}")
 done
 echo "== останавливаю: ${stopped[*]}"
-systemctl stop "${stopped[@]}"
+[[ ${#stopped[@]} -eq 0 ]] || systemctl stop "${stopped[@]}"
 echo "== дамп текущего состояния"
 systemctl start wallet-backup.service
 journalctl -u wallet-backup -n 20 -o cat --no-pager | grep готово | tail -1
