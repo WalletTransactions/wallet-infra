@@ -6,6 +6,8 @@
 #
 # Порядок: дамп разворачивается в соседние базы <база>_restore → сервисы остановлены →
 # дамп текущего состояния на Pi → базы меняются именами одной транзакцией → запуск.
+# EXPECT_FINGERPRINT=<файл> — сверить развёрнутое с отпечатком источника (fingerprint.sql)
+# до остановки сервисов; расхождение — Pi не меняется (move-prod.sh).
 # Прежние базы остаются как <база>_before_restore до следующего восстановления.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -32,7 +34,10 @@ if [[ "${2:-}" != "--confirm" || "${3:-}" != "$STAMP" ]]; then
     exit 2
 fi
 
-tar -C "$DIR" -c $(printf '%s.dump ' $DBS) | pi 'rm -rf ~/stage-restore; mkdir -m 700 ~/stage-restore; tar -x -C ~/stage-restore'
+STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
+cp "$HERE/fingerprint.sql" "$STAGE/"
+[[ -z "${EXPECT_FINGERPRINT:-}" ]] || cp "$EXPECT_FINGERPRINT" "$STAGE/expected"
+tar -c -C "$DIR" $(printf '%s.dump ' $DBS) -C "$STAGE" . | pi 'rm -rf ~/stage-restore; mkdir -m 700 ~/stage-restore; tar -x -C ~/stage-restore'
 pi "sudo bash -s -- \"\$HOME/stage-restore\" $DBS" <<'REMOTE'
 set -euo pipefail
 stage=$1; shift; dbs=("$@"); cd /
@@ -61,6 +66,15 @@ SQL
     runuser -u postgres -- pg_restore --exit-on-error -d "${db}_restore" < "$stage/$db.dump"
     sql -d "${db}_restore" -c analyze
 done
+
+if [[ -f "$stage/expected" ]]; then
+    for db in "${dbs[@]}"; do echo "# $db"; sql -d "${db}_restore" < "$stage/fingerprint.sql"; done > "$stage/actual"
+    if ! diff "$stage/expected" "$stage/actual"; then
+        echo "СВЕРКА НЕ СОШЛАСЬ (< источник, > Pi) — базы не заменены" >&2
+        exit 1
+    fi
+    echo "== сверка сошлась: $(wc -l < "$stage/actual") строк отпечатка"
+fi
 
 for unit in wallet-gateway wallet-telegram wallet-mcp wallet-report wallet-api wallet-google-auth; do
     ! systemctl is-active -q "$unit" || stopped=("$unit" "${stopped[@]}")

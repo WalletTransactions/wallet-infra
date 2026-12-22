@@ -12,7 +12,7 @@ systemd, вход один — `tailscale serve` (:8443) → wallet-gateway. П�
 | `bash infra/rpi/make-env.sh --prod` | то же с ботом и ключом prod; только когда `wallet-prod` на ПК остановлен |
 | `bash infra/rpi/install.sh <сервис> <версия>` | артефакт из ghcr → миграции → бинарник → проверка; не поднялся — возврат прежнего |
 | `bash infra/rpi/rollback.sh <сервис>` | вернуть предыдущий бинарник (схема базы не откатывается) |
-| `bash infra/rpi/install-web.sh` | статика wallet-web и nginx |
+| `bash infra/rpi/install-web.sh [версия]` | статика wallet-web и nginx: из образа ghcr, без версии — из рабочей папки |
 | `bash infra/rpi/setup-pc-link.sh` | wallet-ai и wallet-docs с ПК и служебный вход на Pi только для ПК |
 | `bash infra/rpi/setup-redis.sh` | сохранять сессии в Redis на карту (AOF) |
 | `bash infra/rpi/setup-backup.sh` | суточный дамп баз на самой Pi |
@@ -74,6 +74,22 @@ bash infra/env/pi-backup-pull.sh
    `<база>_before_restore` до следующего восстановления.
 
 Сессии в Redis не меняются, входить заново не нужно.
+
+## Переезд prod с ПК
+
+```bash
+bash infra/rpi/move-prod.sh rehearse                  # старый prod работает дальше
+bash infra/rpi/move-prod.sh final --confirm ПЕРЕЕЗД   # простой около 6 минут
+bash infra/rpi/move-prod.sh abort --confirm ОТКАТ     # вернуть старый prod
+```
+
+Скрипт снимает дамп, разворачивает его на Pi рядом с рабочими базами и сверяет отпечаток
+(`fingerprint.sql`: строки всех таблиц, головы `change_stream`, хеш операций). Не сошлось —
+базы не подменяются. Сессии Redis переносятся, входить заново не нужно. Дампы лежат в
+`wallet-backups/move/` и сами не удаляются.
+
+До `final` оба телефона синхронизируются со старым адресом, автосинк на них выключается.
+`abort` годится, только пока на Pi никто ничего не записал.
 
 ## Спутник на ПК
 
