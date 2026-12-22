@@ -65,6 +65,8 @@ google-auth, раздел "Версия", там же весь механизм 
 | Папка | Что внутри |
 | --- | --- |
 | `infra/env` | Контуры prod и test: настройки (`prod.env`, `test.env`), `up.sh`, `migrate.sh`, выкат — см. [infra/env/README.md](infra/env/README.md) |
+| `infra/rpi` | Prod на Raspberry Pi: установка, бэкап, восстановление, переезд, логи — см. [infra/rpi/README.md](infra/rpi/README.md) |
+| `infra/satellite` | wallet-ai и wallet-docs для prod на Pi (`compose.satellite.yaml`), автозапуск на ПК |
 | `infra/db` | Конфиг инстанса Postgres: роли, `init-db.sh`, миграции базы `perf` — см. [infra/db/README.md](infra/db/README.md). `perf` — история прогонов нагрузочного контура (`test_run`/`test_result`, читается дашбордом Grafana "Perf History", см. `wallet-report/loadtest/README.md`) |
 | `infra/logging` | Конфиг Fluent Bit и сохранённые объекты OpenSearch Dashboards для дев-стенда логов — отдельный стек `wallet-logging`, [`infra/logging/compose.yaml`](infra/logging/compose.yaml) |
 | `infra/monitoring` | Prometheus + Grafana для обоих контуров (метка и переменная `env`), запуск — `infra/monitoring/up.sh`; метрики (CPU/RAM/RPS, latency p50/p95/p99, DB connections, DB latency, сеть, errors) — отдельный стек `wallet-monitoring`, [`infra/monitoring/compose.yaml`](infra/monitoring/compose.yaml), комментарии там же и в `infra/monitoring/prometheus.yml` |
@@ -72,12 +74,13 @@ google-auth, раздел "Версия", там же весь механизм 
 
 ## Запуск
 
-Стек работает в двух постоянных контурах на одной машине, оба — compose-проекты
-docker по одному [`compose.yaml`](compose.yaml):
+Постоянных контуров два. Один [`compose.yaml`](compose.yaml) описывает оба; с 2026-12-22
+prod работает на Raspberry Pi, это необязательный вариант — см. [infra/rpi/README.md](infra/rpi/README.md):
 
 | Контур | Проект | Адрес | Что катится |
 | --- | --- | --- | --- |
-| **prod** | `wallet-prod` | `http://<хост>:8090` | git-тег сервиса `vX.Y.Z` (тот же образ, что прошёл test) |
+| **prod** на Raspberry Pi | службы systemd на Pi; `wallet-satellite` на ПК (wallet-ai, wallet-docs) | `https://<pi>.<tailnet>.ts.net:8443` | git-тег `vX.Y.Z`: артефакт ARMv6 из коммита, прошедшего test |
+| **prod** в Docker (сейчас остановлен) | `wallet-prod` | `http://<хост>:8090` | git-тег `vX.Y.Z` (тот же образ, что прошёл test) |
 | **test** | `wallet-test` | `http://<хост>:8091` | git-тег сервиса `vX.Y.Z-rc.N` |
 
 Образы собирает CI в `ghcr.io/wallettransactions/<сервис>`; на хосте ничего не
@@ -100,7 +103,7 @@ HTTPS — необязательный TLS-прокси контура (prod `:8
 «mTLS внутри контура». Выключен по умолчанию.
 
 Снаружи открыт только гейтвей контура (или его TLS-прокси); Postgres — только на `127.0.0.1` этой машины
-(prod `:15555`, test `:15432`); redis — `docker exec`
+(test `:15432`, prod в Docker `:15555`; у prod на Pi база слушает только саму плату); redis — `docker exec`
 (см. [infra/db/README.md](infra/db/README.md), «Подключение к базе контура»).
 
 Логи и метрики — общие на оба контура стеки `wallet-logging` и
