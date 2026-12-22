@@ -1,0 +1,22 @@
+[Unit]
+Description=Wallet: суточный дамп баз prod
+After=postgresql.service time-sync.target
+Wants=time-sync.target
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=wallet-backup
+# Группа ivan и маска 027: ПК забирает дампы по ssh этим пользователем, остальным не видно.
+Group=ivan
+UMask=0027
+EnvironmentFile=/etc/wallet/backup.env
+ExecStart=/opt/wallet/backup/wallet-backup.sh
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=30min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/backups/wallet

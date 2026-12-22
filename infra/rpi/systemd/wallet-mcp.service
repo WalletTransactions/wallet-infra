@@ -1,0 +1,25 @@
+# Контур rpi (Raspberry Pi 1 B, без Docker): wallet-mcp — вопросы MCP-клиентов поверх wallet-report.
+# Своей базы нет; доступ — по MCP-токену или JWT, его проверяет сам сервис.
+# Конфигурация — /etc/wallet/wallet-mcp.env (root, 600).
+[Unit]
+Description=Wallet wallet-mcp (контур rpi)
+After=network-online.target time-sync.target wallet-google-auth.service wallet-report.service
+Wants=network-online.target time-sync.target wallet-google-auth.service wallet-report.service
+
+[Service]
+User=wallet-mcp
+Group=wallet-mcp
+# openapi.yaml и vendor/swagger-ui читаются по относительному пути (GET /docs).
+WorkingDirectory=/opt/wallet/wallet-mcp
+EnvironmentFile=/etc/wallet/wallet-mcp.env
+ExecStart=/opt/wallet/bin/wallet_mcp
+Restart=on-failure
+RestartSec=5
+MemoryMax=48M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
