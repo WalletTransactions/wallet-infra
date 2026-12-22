@@ -1,0 +1,19 @@
+# Пользовательская служба: контроль готовности ПК считать отчёты prod (report-accel.py).
+# Ставит install-service.sh.
+[Unit]
+Description=WalletTransactions: отчёты prod на ПК, контроль готовности
+After=wallet-satellite.service
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 @ROOT@/infra/satellite/report-accel.py
+# Упал или завис — гейт закрывается, отчёты считает Pi. SIGKILL: остановленный процесс
+# (SIGSTOP) на SIGABRT не отреагировал бы.
+ExecStopPost=/usr/bin/python3 @ROOT@/infra/satellite/report-accel.py --close
+WatchdogSec=20
+WatchdogSignal=SIGKILL
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

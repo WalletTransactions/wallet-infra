@@ -87,6 +87,17 @@ systemctl start wallet-backup.service
 journalctl -u wallet-backup -n 20 -o cat --no-pager | grep готово | tail -1
 
 for db in "${dbs[@]}"; do sql -c "drop database if exists ${db}_before_restore"; done
+# Слот реплики привязан к прежней базе и не дал бы её потом удалить. ПК, не найдя
+# слота, закроет у себя отчёты и создаст реплику заново (report-acceleration).
+for db in "${dbs[@]}"; do
+    [[ "$(sql -At -d "$db" -c "select count(*) from pg_publication where pubname = 'wallet_replica'")" == 0 ]] \
+        || sql -d "${db}_restore" -c 'create publication wallet_replica for all tables'
+    sql -o /dev/null -c "select pg_terminate_backend(active_pid) from pg_replication_slots where database = '$db' and active"
+    for _ in $(seq 10); do
+        sql -o /dev/null -c "select pg_drop_replication_slot(slot_name) from pg_replication_slots where database = '$db'" 2>/dev/null && break
+        sleep 0.5
+    done
+done
 {
     echo 'begin;'
     for db in "${dbs[@]}"; do

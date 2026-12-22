@@ -12,7 +12,8 @@ tmp="$BACKUP_DIR/.partial.$stamp"
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp"
 for db in $BACKUP_DBS; do
-    pg_dump -Fc --no-owner -f "$tmp/$db.dump" "$db"
+    # Публикация — настройка сервера (setup-replication.sh), а не данные.
+    pg_dump -Fc --no-owner --no-publications -f "$tmp/$db.dump" "$db"
     pg_restore -l "$tmp/$db.dump" >/dev/null
 done
 (cd "$tmp" && sha256sum ./*.dump > SHA256SUMS)

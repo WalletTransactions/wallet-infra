@@ -27,3 +27,12 @@ SQL
 create "$AI_POSTGRES_USER" "$AI_POSTGRES_PASSWORD" "$AI_POSTGRES_DB"
 create "$DOCS_POSTGRES_USER" "$DOCS_POSTGRES_PASSWORD" "$DOCS_POSTGRES_DB"
 psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d "$DOCS_POSTGRES_DB" -c 'CREATE EXTENSION IF NOT EXISTS vector'
+# Пустая база под реплику prod и роль отчётов: wallet-report стартует и до первой копии.
+# Наполняет и пересоздаёт её replica.sh.
+psql -v ON_ERROR_STOP=1 -q -U "$POSTGRES_USER" -d postgres -v p="$READER_POSTGRES_PASSWORD" <<'SQL'
+SELECT 'CREATE ROLE wallet_reader' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'wallet_reader')\gexec
+ALTER ROLE wallet_reader LOGIN PASSWORD :'p';
+SELECT 'CREATE DATABASE wallet_replica' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'wallet_replica')\gexec
+REVOKE CONNECT ON DATABASE wallet_replica FROM PUBLIC;
+GRANT CONNECT ON DATABASE wallet_replica TO wallet_reader;
+SQL

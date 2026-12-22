@@ -34,5 +34,5 @@ if ! nginx -t; then
 fi
 systemctl restart nginx
 systemctl is-active nginx
-ss -ltn | awk '/:(8083|8087|8089|18080) / { print $4 }'
+ss -ltn | awk '/:(8083|8087|8089|8094|18080) / { print $4 }'
 REMOTE
