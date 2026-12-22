@@ -1,0 +1,87 @@
+# Образ сборщика ARMv6: ghcr.io/wallettransactions/rpi-builder:trixie.
+# Им пользуется service-armv6.yml. Пересобирается при правке infra/rpi/builder
+# или вручную; downloads.raspberrypi.com хранит только последние образы, поэтому
+# при пересборке может понадобиться новая дата и её sha256 (файл .sha256 рядом).
+name: rpi-builder
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - infra/rpi/builder/**
+      - .github/workflows/rpi-builder.yml
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: rpi-builder
+
+env:
+  PI_OS_DATE: "2026-12-22"
+  PI_OS_SHA256: d9ead21a4e8d4109a37811b0a84594fc3c0dc095805943cc6a958d0da79a6dee
+  IMAGE: ghcr.io/wallettransactions/rpi-builder
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download Raspberry Pi OS
+        run: |
+          name="${PI_OS_DATE}-raspios-trixie-armhf-lite.img.xz"
+          curl -fsSL --retry 3 -o os.img.xz \
+              "https://downloads.raspberrypi.com/raspios_lite_armhf/images/raspios_lite_armhf-${PI_OS_DATE}/${name}"
+          echo "${PI_OS_SHA256}  os.img.xz" | sha256sum -c -
+          xz -d -T0 os.img.xz
+
+      # Ядро, прошивки и /boot сборке не нужны.
+      - name: Import root filesystem
+        run: |
+          loop="$(sudo losetup --find --show --partscan --read-only os.img)"
+          sudo udevadm settle
+          sudo mkdir -p /mnt/pi
+          sudo mount -o ro,noload "${loop}p2" /mnt/pi
+          sudo tar -C /mnt/pi --exclude=./usr/lib/modules --exclude=./usr/lib/firmware \
+              --exclude=./boot -c . \
+              | docker import --platform linux/arm/v6 - "rpios-base:${PI_OS_DATE}"
+          sudo umount /mnt/pi
+          sudo losetup -d "$loop"
+
+      # Обычный docker build, не buildx-контейнер: тот не видит локальную базу.
+      - name: Build
+        run: |
+          docker build --platform linux/arm/v6 \
+              --build-arg "BASE=rpios-base:${PI_OS_DATE}" \
+              --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
+              --label "org.opencontainers.image.revision=${{ github.sha }}" \
+              -t "${IMAGE}:trixie" -t "${IMAGE}:trixie-${PI_OS_DATE}" infra/rpi/builder
+
+      - name: Check ABI
+        run: |
+          docker run --rm --platform linux/arm/v6 "${IMAGE}:trixie" bash -ec '
+              echo "int main(){return 0;}" > /tmp/t.c && gcc -o /tmp/t /tmp/t.c && /tmp/t
+              for f in /tmp/t /usr/lib/arm-linux-gnueabihf/libpq.so.5 /usr/lib/arm-linux-gnueabihf/libssl.so.3; do
+                  attrs="$(readelf -A "$f")"
+                  echo "$f:"; grep -E "Tag_CPU_arch:|Tag_ABI_VFP_args" <<< "$attrs"
+                  grep -qE "Tag_CPU_arch: v6" <<< "$attrs"
+              done'
+
+      - name: Push
+        run: |
+          docker push "${IMAGE}:trixie-${PI_OS_DATE}"
+          docker push "${IMAGE}:trixie"
