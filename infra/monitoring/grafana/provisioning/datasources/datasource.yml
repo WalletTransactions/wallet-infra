@@ -19,7 +19,27 @@ datasources:
     type: prometheus
     access: proxy
     url: http://prometheus:9090
+    jsonData:
+      # Самый редкий опрос — у Pi; от него считается $__rate_interval.
+      timeInterval: 30s
     isDefault: true
+    editable: false
+
+  # Логи обоих контуров (infra/logging) — дашборд logs.json. Плагин ставит up.sh. Стек логов
+  # выключен — панели этого источника показывают ошибку соединения, остальные работают.
+  - name: Логи (OpenSearch)
+    uid: opensearch-logs
+    type: grafana-opensearch-datasource
+    access: proxy
+    url: http://opensearch:9200
+    jsonData:
+      database: wallet-logs-*
+      timeField: "@timestamp"
+      flavor: opensearch
+      version: 2.0.0
+      pplEnabled: false
+      logMessageField: message
+      logLevelField: level
     editable: false
 
   # История прогонов нагрузочного контура (test_run/test_result, см.

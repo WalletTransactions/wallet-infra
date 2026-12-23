@@ -25,9 +25,9 @@
 # если их ещё нет:
 #   bash infra/monitoring/up.sh
 #
-# Открывать в браузере: http://localhost:13000 (Grafana, admin + пароль из
+# Открывать в браузере: http://100.99.153.113:13000 (Grafana, admin + пароль из
 # ~/.config/wallet-secrets/monitoring.env),
-# http://localhost:19090 (Prometheus).
+# http://100.99.153.113:19090 (Prometheus).
 name: wallet-monitoring
 
 x-postgres-exporter: &postgres-exporter
@@ -199,7 +199,7 @@ services:
       - ${PROM_MTLS_PROD_DIR:?}:/etc/prometheus/mtls/prod:ro
       - prometheus-data:/prometheus
     ports:
-      - "100.99.153.113:19090:9090" # только tailnet; http://localhost:19090 — PromQL-консоль самого Prometheus, страница /targets — какие скрейпы живы
+      - "100.99.153.113:19090:9090" # только tailnet; http://100.99.153.113:19090 — PromQL-консоль самого Prometheus, страница /targets — какие скрейпы живы
     networks:
       - monitoring
       - wallet-prod
@@ -235,11 +235,13 @@ services:
     depends_on:
       - prometheus
     ports:
-      - "100.99.153.113:13000:3000" # только tailnet; открывать в браузере: http://localhost:13000 (пароль admin — monitoring.env)
+      - "100.99.153.113:13000:3000" # только tailnet; открывать в браузере: http://100.99.153.113:13000 (пароль admin — monitoring.env)
     networks:
       - monitoring
       # perf_history (datasource "Perf History") — только в контуре test.
       - wallet-test
+      # Логи (datasource opensearch-logs): OpenSearch без хост-порта для Grafana.
+      - wallet-logging
 
 networks:
   monitoring:
@@ -249,6 +251,10 @@ networks:
     external: true
   wallet-test:
     name: wallet-test
+    external: true
+  # Сеть стека логов (infra/logging/compose.yaml); нет её — создаёт up.sh.
+  wallet-logging:
+    name: wallet-logging_default
     external: true
 
 volumes:

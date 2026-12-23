@@ -115,11 +115,13 @@ HTTPS — необязательный TLS-прокси контура (prod `:8
 ```bash
 docker compose -f infra/logging/compose.yaml up -d      # OpenSearch Dashboards: http://localhost:15601
                                                         # логи prod с Raspberry Pi забирает сам (infra/rpi/README.md)
-bash infra/monitoring/up.sh                             # Grafana: http://localhost:13000, Prometheus: http://localhost:19090
+bash infra/monitoring/up.sh                             # Grafana: http://100.99.153.113:13000, Prometheus: http://100.99.153.113:19090
 ```
 
-Дашборд Grafana "Wallet Transactions — Overview" заводится сам при первом
-старте. Логин `admin`, пароль — в `~/.config/wallet-secrets/monitoring.env`
+Дашборды Grafana заводятся сами при первом старте: "Wallet Transactions — Overview"
+(метрики) и "Логи — ПК и Pi" (записи OpenSearch, нужен запущенный стек логов; фильтр
+«Где работает» — поле `host`: `pc` или `pi`). Тот же фильтр есть в Overview;
+метрики Pi собираются, только пока включены ПК и стек метрик. Логин `admin`, пароль — в `~/.config/wallet-secrets/monitoring.env`
 (`GRAFANA_ADMIN_PASSWORD`; нет файла — `up.sh` создаст его со случайным
 паролем). Поменять пароль — правка этого файла и повторный `up.sh`.
 

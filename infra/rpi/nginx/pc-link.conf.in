@@ -84,5 +84,13 @@ server {
     location /api/mcp/                 { proxy_pass http://127.0.0.1:8088; proxy_read_timeout 300s; }
     location /api/reports/             { proxy_pass http://127.0.0.1:8094; proxy_read_timeout 300s; }
     location = /report-version         { proxy_pass http://127.0.0.1:8084/version; }
+    # Prometheus на ПК (infra/monitoring/gen-scrape-config.sh); node — setup-metrics.sh.
+    location = /metrics/google-auth     { proxy_pass http://127.0.0.1:8080/metrics; }
+    location = /metrics/wallet-api      { proxy_pass http://127.0.0.1:8082/metrics; }
+    location = /metrics/wallet-report   { proxy_pass http://127.0.0.1:8084/metrics; }
+    location = /metrics/wallet-telegram { proxy_pass http://127.0.0.1:8086/metrics; }
+    location = /metrics/wallet-mcp      { proxy_pass http://127.0.0.1:8088/metrics; }
+    location = /metrics/wallet-gateway  { proxy_pass http://127.0.0.1:8090/metrics; }
+    location = /metrics/node            { proxy_pass http://127.0.0.1:9100/metrics; }
     location / { return 404; }
 }

@@ -14,6 +14,7 @@ systemd, вход один — `tailscale serve` (:8443) → wallet-gateway. П�
 | `bash infra/rpi/rollback.sh <сервис>` | вернуть предыдущий бинарник (схема базы не откатывается) |
 | `bash infra/rpi/install-web.sh [версия]` | статика wallet-web и nginx: из образа ghcr, без версии — из рабочей папки |
 | `bash infra/rpi/setup-pc-link.sh` | wallet-ai и wallet-docs с ПК и служебный вход на Pi только для ПК |
+| `bash infra/rpi/setup-metrics.sh` | node-exporter: CPU, память и сеть платы для Grafana на ПК; после него — `setup-pc-link.sh` |
 | `bash infra/rpi/setup-replication.sh` | живая копия базы wallet для ПК: репликация, роль `replicator`, вход только с ПК; первый запуск перезапускает Postgres |
 | `bash infra/rpi/setup-redis.sh` | сохранять сессии в Redis на карту (AOF) |
 | `bash infra/rpi/setup-backup.sh` | суточный дамп баз на самой Pi |

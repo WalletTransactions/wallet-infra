@@ -90,7 +90,26 @@ if [[ -f "${WALLET_STATE_ROOT:-$HOME/.local/state/wallet-envs}/prod/on-pi" ]]; t
 else
     export COMPOSE_PROFILES=prod-on-pc
 fi
+# Сеть стека логов — для источника логов в Grafana. Создаёт её сам compose стека логов,
+# контейнер при этом не запускается.
+if ! docker network inspect wallet-logging_default >/dev/null 2>&1; then
+    docker compose -f "$MONITORING_DIR/../logging/compose.yaml" create opensearch
+fi
 docker compose -f "$MONITORING_DIR/compose.yaml" up -d --remove-orphans
+
+# Плагин источника логов — один раз, в том grafana-data. Не через GF_INSTALL_PLUGINS: тот
+# ходит в интернет при каждом старте, и без сети Grafana не поднялась бы.
+OS_PLUGIN=grafana-opensearch-datasource
+OS_PLUGIN_VERSION=2.33.1
+if ! docker compose -f "$MONITORING_DIR/compose.yaml" exec -T grafana \
+        grep -q "\"version\": *\"$OS_PLUGIN_VERSION\"" "/var/lib/grafana/plugins/$OS_PLUGIN/plugin.json" 2>/dev/null; then
+    if docker compose -f "$MONITORING_DIR/compose.yaml" exec -T grafana \
+            grafana cli plugins install "$OS_PLUGIN" "$OS_PLUGIN_VERSION" >/dev/null; then
+        docker compose -f "$MONITORING_DIR/compose.yaml" restart grafana
+    else
+        echo "ВНИМАНИЕ: плагин $OS_PLUGIN не установлен — дашборд «Логи» не заработает, метрики не затронуты" >&2
+    fi
+fi
 
 # Пароль admin — из monitoring.env и для уже существующего тома grafana-data.
 # Через stdin, не аргументом: аргументы видны в списке процессов.
