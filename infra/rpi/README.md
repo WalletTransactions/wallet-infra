@@ -14,6 +14,7 @@ systemd, вход один — `tailscale serve` (:8443) → wallet-gateway. П�
 | `bash infra/rpi/rollback.sh <сервис>` | вернуть предыдущий бинарник (схема базы не откатывается) |
 | `bash infra/rpi/install-web.sh [версия]` | статика wallet-web и nginx: из образа ghcr, без версии — из рабочей папки |
 | `bash infra/rpi/setup-pc-link.sh` | wallet-ai и wallet-docs с ПК и служебный вход на Pi только для ПК |
+| `bash infra/rpi/setup-replication.sh` | живая копия базы wallet для ПК: репликация, роль `replicator`, вход только с ПК; первый запуск перезапускает Postgres |
 | `bash infra/rpi/setup-redis.sh` | сохранять сессии в Redis на карту (AOF) |
 | `bash infra/rpi/setup-backup.sh` | суточный дамп баз на самой Pi |
 | `bash infra/env/pi-backup-pull.sh` | забрать новые дампы с Pi на ПК; раз в час это делает job Jenkins `rpi-backup` |
@@ -125,3 +126,29 @@ bash infra/env/docs-index.sh satellite all     # залить индекс сп�
 `wallet-lms`, она занимает почти всю видеопамять (8 ГБ). Освободить её до следующего входа:
 `lms unload wallet-parse`, вернуть: `systemctl --user restart wallet-lms`. Отключить
 автозапуск: `bash infra/satellite/install-service.sh --no-lms`.
+
+## Отчёты и MCP на ПК
+
+Включённый ПК считает отчёты prod по живой копии базы, выключенный — их считает Pi. Запись,
+вход и синхронизация всегда на Pi. Выбирает nginx на Pi (`127.0.0.1:8094`, туда ходят gateway,
+wallet-mcp, wallet-telegram и wallet-ai): сначала гейт на ПК (`:18084`), а при отказе или
+молчании дольше 5 с — локальный wallet-report. Кто посчитал, видно в заголовке
+`X-Report-Source: pc|pi` ответа `:8094`.
+
+```
+bash infra/rpi/setup-replication.sh          # Pi: источник копии
+bash infra/rpi/setup-pc-link.sh              # Pi: nginx
+bash infra/satellite/up.sh                   # ПК: wallet-report и гейт
+bash infra/satellite/replica.sh              # ПК: создать копию заново, около 2 минут
+bash infra/satellite/install-service.sh      # ПК: службы, в том числе wallet-report-accel
+```
+
+Служба `wallet-report-accel` раз в 5 с сверяет копию с Pi и открывает гейт, только когда копия
+догнала Pi, а схема базы и версия wallet-report те же. Копию, которая не может догнать, она
+создаёт заново сама. Состояние: `systemctl --user status wallet-report-accel`.
+
+**Выключить ускорение:** `touch ~/.local/state/wallet-envs/prod/report-accel.off`, через 10 с все
+отчёты считает Pi. Включить: удалить файл.
+
+**Убрать совсем:** выключить, затем `bash infra/rpi/setup-replication.sh --off`. Иначе Pi хранит
+для копии журнал изменений, но не больше 1 ГБ: дальше копия создаётся заново.
