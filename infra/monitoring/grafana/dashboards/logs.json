@@ -1,0 +1,418 @@
+{
+  "uid": "wallet-logs",
+  "title": "Логи — ПК и Pi",
+  "tags": [
+    "wallet"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "env",
+        "label": "Контур",
+        "type": "custom",
+        "query": "prod,test",
+        "current": {
+          "text": "prod",
+          "value": "prod"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "prod",
+            "value": "prod"
+          },
+          {
+            "selected": false,
+            "text": "test",
+            "value": "test"
+          }
+        ],
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "host",
+        "label": "Где работает",
+        "type": "custom",
+        "query": "Все : *:*,ПК : host.keyword:pc,Pi : host.keyword:pi",
+        "current": {
+          "text": "Все",
+          "value": "*:*"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "Все",
+            "value": "*:*"
+          },
+          {
+            "selected": false,
+            "text": "ПК",
+            "value": "host.keyword:pc"
+          },
+          {
+            "selected": false,
+            "text": "Pi",
+            "value": "host.keyword:pi"
+          }
+        ],
+        "multi": false,
+        "includeAll": false,
+        "description": "Поле host: pc — контейнеры ПК, pi — службы Raspberry Pi."
+      },
+      {
+        "name": "container",
+        "label": "Сервис",
+        "type": "query",
+        "datasource": {
+          "type": "grafana-opensearch-datasource",
+          "uid": "opensearch-logs"
+        },
+        "query": "{\"find\":\"terms\",\"field\":\"container_name.keyword\",\"query\":\"env.keyword:$env AND ${host:raw}\",\"size\":100}",
+        "definition": "container_name",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": "*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      },
+      {
+        "name": "level",
+        "label": "Уровень",
+        "type": "custom",
+        "query": "Без debug : (*:* AND NOT level.keyword:debug),Все : *:*,Предупреждения и ошибки : level.keyword:(warn OR warning OR error OR critical),Ошибки : level.keyword:(error OR critical)",
+        "current": {
+          "text": "Без debug",
+          "value": "(*:* AND NOT level.keyword:debug)"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "Без debug",
+            "value": "(*:* AND NOT level.keyword:debug)"
+          },
+          {
+            "selected": false,
+            "text": "Все",
+            "value": "*:*"
+          },
+          {
+            "selected": false,
+            "text": "Предупреждения и ошибки",
+            "value": "level.keyword:(warn OR warning OR error OR critical)"
+          },
+          {
+            "selected": false,
+            "text": "Ошибки",
+            "value": "level.keyword:(error OR critical)"
+          }
+        ],
+        "multi": false,
+        "includeAll": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Записи: ПК и Pi",
+      "description": "Число записей по выбранным фильтрам.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "opensearch-logs"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "opensearch-logs"
+          },
+          "query": "env.keyword:$env AND ${host:raw} AND container_name.keyword:$container AND ${level:raw}",
+          "queryType": "lucene",
+          "luceneQueryType": "Metric",
+          "timeField": "@timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "3",
+              "type": "terms",
+              "field": "host.keyword",
+              "settings": {
+                "size": "10",
+                "order": "desc",
+                "orderBy": "_count",
+                "min_doc_count": "1"
+              }
+            },
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "@timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pc"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "ПК"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pi"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Pi"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Кто считает отчёты",
+      "description": "Готовые ответы wallet-report выбранного контура. Остальные фильтры не действуют. Отчёт, который ПК не успел отдать, посчитан дважды.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "opensearch-logs"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "opensearch-logs"
+          },
+          "query": "env.keyword:$env AND service.keyword:wallet-report AND event.keyword:request_finished AND route.keyword:*reports*",
+          "queryType": "lucene",
+          "luceneQueryType": "Metric",
+          "timeField": "@timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "3",
+              "type": "terms",
+              "field": "host.keyword",
+              "settings": {
+                "size": "10",
+                "order": "desc",
+                "orderBy": "_count",
+                "min_doc_count": "1"
+              }
+            },
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "@timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pc"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "ПК"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "pi"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Pi"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Логи",
+      "type": "logs",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "opensearch-logs"
+      },
+      "gridPos": {
+        "h": 20,
+        "w": 24,
+        "x": 0,
+        "y": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "opensearch-logs"
+          },
+          "query": "env.keyword:$env AND ${host:raw} AND container_name.keyword:$container AND ${level:raw}",
+          "queryType": "lucene",
+          "luceneQueryType": "Logs",
+          "timeField": "@timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "logs",
+              "settings": {
+                "limit": "500"
+              }
+            }
+          ],
+          "bucketAggs": []
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none"
+      }
+    }
+  ]
+}

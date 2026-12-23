@@ -40,6 +40,7 @@ scrape_configs:
   - job_name: cadvisor
     static_configs:
       - targets: ["cadvisor:8080"]
+        labels: {host: pc}
     metric_relabel_configs:
       - source_labels: [container_label_com_docker_compose_project]
         target_label: compose_project
@@ -48,15 +49,24 @@ scrape_configs:
       - source_labels: [container_label_com_docker_compose_project]
         regex: wallet-(prod|test)
         target_label: env
+      # Спутник — часть prod на ПК.
+      - source_labels: [container_label_com_docker_compose_project]
+        regex: wallet-satellite
+        replacement: prod
+        target_label: env
       - regex: container_label_com_docker_compose_(project|service)
         action: labeldrop
 
+  # Метка host — где работает (pc или pi), переменная «Где работает» в Grafana. Pi и её
+  # службы добавляет gen-scrape-config.sh.
+  #
   # CPU/RAM/сеть ПО ХОСТУ — Linux-хост, общий для всех контейнеров обоих
   # контуров; то же самое, что container-метрики выше дают ПО ОТДЕЛЬНОСТИ,
   # но суммарно. Метки env у хоста нет — он общий.
   - job_name: node-exporter
     static_configs:
       - targets: ["node-exporter:9100"]
+        labels: {host: pc}
 
   # DB connections/DB latency — по экспортёру на контур (postgres-exporter-
   # prod/-test в compose.yaml); GRANT pg_monitor и pg_stat_statements — см.
@@ -65,7 +75,7 @@ scrape_configs:
   - job_name: postgres-exporter
     static_configs:
       - targets: ["postgres-exporter-test:9187"]
-        labels: {env: test}
+        labels: {env: test, host: pc}
 
   # Активные access/refresh-токены google-auth (redis_connected_clients,
   # redis_memory_used_bytes, redis_commands_processed_total и т.п.) — см.
@@ -73,4 +83,4 @@ scrape_configs:
   - job_name: redis-exporter
     static_configs:
       - targets: ["redis-exporter-test:9121"]
-        labels: {env: test}
+        labels: {env: test, host: pc}

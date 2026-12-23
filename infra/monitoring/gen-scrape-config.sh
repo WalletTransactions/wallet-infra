@@ -38,8 +38,10 @@ SERVICES=(
     "wallet-docs:8089:8089"
 )
 
-# Prod на Raspberry Pi (<state>/prod/on-pi): на ПК от него остаётся спутник — wallet-ai и
-# wallet-docs по обычному HTTP; остальные цели были бы постоянно down.
+# Prod на Raspberry Pi (<state>/prod/on-pi): на ПК от него остаётся спутник — wallet-ai,
+# wallet-docs и wallet-report по обычному HTTP. Службы Pi и сама плата — через nginx на Pi
+# (infra/rpi/nginx/pc-link.conf.in), раз в 30 с: ядро у неё одно. Метка host — pc или pi.
+PI_JOBS="google-auth wallet-api wallet-report wallet-gateway wallet-telegram wallet-mcp node"
 on_pi() { [[ "$1" == prod && -f "$STATE_ROOT/prod/on-pi" ]]; }
 
 mtls_on() {
@@ -70,7 +72,10 @@ tmp="$(mktemp "$OUT_DIR/services.yml.XXXXXX")"
         fi
         for entry in "${SERVICES[@]}"; do
             IFS=: read -r svc port mport <<<"$entry"
-            ! on_pi "$env" || [[ "$svc" == wallet-ai || "$svc" == wallet-docs ]] || continue
+            ! on_pi "$env" || [[ "$svc" == wallet-ai || "$svc" == wallet-docs || "$svc" == wallet-report ]] || continue
+            target="$svc-$env"
+            # У отчётов спутника нет alias'а с контуром, а имя wallet-report есть и в сети test.
+            ! on_pi "$env" || [[ "$svc" != wallet-report ]] || target=wallet-satellite-wallet-report-1
             use_tls=$tls
             p="$port"
             [[ $use_tls -eq 1 ]] && p="$mport"
@@ -83,8 +88,8 @@ tmp="$(mktemp "$OUT_DIR/services.yml.XXXXXX")"
                 echo "      key_file: /etc/prometheus/mtls/$env/tls.key"
             fi
             echo "    static_configs:"
-            echo "      - targets: [\"$svc-$env:$p\"]"
-            echo "        labels: {env: $env}"
+            echo "      - targets: [\"$target:$p\"]"
+            echo "        labels: {env: $env, host: pc}"
             echo "    relabel_configs:"
             echo "      - target_label: job"
             echo "        replacement: $svc"
@@ -94,10 +99,27 @@ tmp="$(mktemp "$OUT_DIR/services.yml.XXXXXX")"
                 echo "  - job_name: ${entry%:*}-prod"
                 echo "    static_configs:"
                 echo "      - targets: [\"${entry%:*}-prod:${entry#*:}\"]"
-                echo "        labels: {env: prod}"
+                echo "        labels: {env: prod, host: pc}"
                 echo "    relabel_configs:"
                 echo "      - target_label: job"
                 echo "        replacement: ${entry%:*}"
+            done
+        fi
+        if on_pi "$env"; then
+            pi_ip="$(sed -n 's/^PI_IP=//p' "$STATE_ROOT/prod/satellite.net" 2>/dev/null | tail -n1)"
+            [[ -n "$pi_ip" ]] || { echo "ОШИБКА: нет PI_IP в $STATE_ROOT/prod/satellite.net" >&2; exit 1; }
+            for svc in $PI_JOBS; do
+                job="$svc" labels="{env: prod, host: pi}"
+                [[ "$svc" != node ]] || { job=node-exporter; labels="{host: pi}"; }
+                echo "  - job_name: $svc-pi"
+                echo "    scrape_interval: 30s"
+                echo "    metrics_path: /metrics/$svc"
+                echo "    static_configs:"
+                echo "      - targets: [\"$pi_ip:18080\"]"
+                echo "        labels: $labels"
+                echo "    relabel_configs:"
+                echo "      - target_label: job"
+                echo "        replacement: $job"
             done
         fi
     done
