@@ -60,9 +60,14 @@ SQL'
 
 echo "== схема"
 in_db 'set -euo pipefail
+# Версия схемы запоминается отдельно и до дампа: schema_migrations сама реплицируется, и после
+# миграции на Pi номер здесь стал бы новым при старых таблицах.
+version="$(PGPASSWORD="$REPLICATOR_PASSWORD" psql -XAtq -v ON_ERROR_STOP=1 -h "$REPLICA_SOURCE_HOST" -U replicator -d "$REPLICA_SOURCE_DB" -c "select max(version) from schema_migrations")"
 PGPASSWORD="$REPLICATOR_PASSWORD" pg_dump -h "$REPLICA_SOURCE_HOST" -U replicator -d "$REPLICA_SOURCE_DB" --schema-only --no-owner --no-privileges --no-publications --exclude-extension=pg_stat_statements \
     | psql -X -q -o /dev/null -v ON_ERROR_STOP=1 -1 -U "$POSTGRES_USER" -d wallet_replica
 psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d wallet_replica <<SQL
+create schema replica;
+create table replica.info as select $version::bigint as schema_version;
 grant usage on schema public to wallet_reader;
 grant select on all tables in schema public to wallet_reader;
 create subscription wallet_replica

@@ -146,7 +146,8 @@ bash infra/satellite/install-service.sh      # ПК: службы, в том ч�
 
 Служба `wallet-report-accel` раз в 5 с сверяет копию с Pi и открывает гейт, только когда копия
 догнала Pi, а схема базы и версия wallet-report те же. Копию, которая не может догнать, она
-создаёт заново сама. Состояние: `systemctl --user status wallet-report-accel`.
+создаёт заново сама; эти случаи проверяет `bash infra/satellite/replica-test.sh` на временной паре
+баз. На время выката wallet-api и wallet-report отчёты считает Pi. Состояние: `systemctl --user status wallet-report-accel`.
 
 **Выключить ускорение:** `touch ~/.local/state/wallet-envs/prod/report-accel.off`, через 10 с все
 отчёты считает Pi. Включить: удалить файл.
