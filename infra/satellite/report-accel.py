@@ -21,8 +21,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ENV = os.environ
 WS = ENV.get("WALLET_SECRETS_ROOT", os.path.expanduser("~/.config/wallet-secrets"))
 STATE = ENV.get("WALLET_STATE_ROOT", os.path.expanduser("~/.local/state/wallet-envs")) + "/prod"
-# Файл «не ускорять»: его кладёт человек (без срока) или выкат (сам снимает).
+# «Не ускорять»: off кладёт человек, без срока; hold — выкат wallet-api и wallet-report
+# (infra/env/deploy-pi.sh). Забытый hold оборванного выката через HOLD_MAX не действует.
 OFF = STATE + "/report-accel.off"
+HOLD = STATE + "/report-accel.hold"
+HOLD_MAX = 1800
 
 INTERVAL = float(ENV.get("ACCEL_INTERVAL", 5))
 STUCK = float(ENV.get("ACCEL_STUCK", 600))  # столько реплика может не догонять, пока Pi отвечает
@@ -36,10 +39,11 @@ SOURCE_SQL = """select json_build_object(
             from pg_replication_slots where slot_name = 'wallet_replica' and database = current_database()),
  'seq', (select coalesce(json_object_agg(id, seq), '{}') from change_stream))"""
 REPLICA_EXISTS_SQL = """select to_regclass('public.change_stream') is not null
+ and to_regclass('replica.info') is not null
  and exists (select from pg_subscription s join pg_database d on d.oid = s.subdbid
               where d.datname = current_database() and s.subname = 'wallet_replica')"""
 REPLICA_SQL = """select json_build_object(
- 'schema', (select max(version) from schema_migrations),
+ 'schema', (select schema_version from replica.info),
  'copied', (select count(*) > 0 and bool_and(srsubstate = 'r') from pg_subscription_rel),
  'seq', (select coalesce(json_object_agg(id, seq), '{}') from change_stream))"""
 
@@ -61,7 +65,6 @@ def decide(source, replica, versions):
     if source["slot"] in (None, "lost"):
         return False, "слот на Pi потерян", "recreate"
     if not replica["copied"]:
-        # Версия схемы до конца копии ещё пустая, сравнивать её рано.
         return False, "копируются таблицы", "wait"
     if replica["schema"] != source["schema"]:
         return False, f"схема {replica['schema']}, на Pi {source['schema']}", "recreate"
@@ -146,6 +149,18 @@ class Psql:
             return None
 
 
+def held():
+    """Причина, по которой ускорение сейчас запрещено, или None."""
+    if os.path.exists(OFF):
+        return "ускорение выключено файлом report-accel.off"
+    try:
+        if time.time() - os.path.getmtime(HOLD) < HOLD_MAX:
+            return "идёт выкат"
+    except OSError:
+        pass
+    return None
+
+
 def value(path, key):
     with open(path) as f:
         found = [l.split("=", 1)[1].strip() for l in f if l.startswith(key + "=")]
@@ -209,17 +224,22 @@ def main():
     pc = ENV.get("ACCEL_GATE_URL") or f"http://{value(STATE + '/satellite.net', 'PC_IP')}:18084"
     pi_version = ENV.get("ACCEL_SOURCE_VERSION_URL") or f"http://{host}:18080/report-version"
     source = Psql(f"host={host} dbname={db} user=replicator connect_timeout=3 keepalives_idle=5 keepalives_interval=2 keepalives_count=2", password)
-    replica = Psql(f"user={ENV.get('REPLICA_ADMIN', 'migrator')} dbname=wallet_replica")
+    replica = Psql("user=migrator dbname=wallet_replica")
+    server = Psql("user=migrator dbname=postgres")
     tracker, said = Tracker(), None
     notify("READY=1")
     while True:
         notify("WATCHDOG=1")
-        if os.path.exists(OFF):
-            ready, why, action = False, "ускорение выключено файлом report-accel.off", None
+        stop = held()
+        if stop:
+            ready, why, action = False, stop, None
             tracker.misses = 2
         else:
             s = source.ask(SOURCE_SQL)
             exists = replica.ask(REPLICA_EXISTS_SQL)
+            if exists is None:  # сервер работает, а базы нет: пересоздание оборвалось
+                exists = server.ask("select 'f' where not exists (select from pg_database where datname = 'wallet_replica')")
+                server.close()
             r = {"exists": False} if exists == "f" else json.loads(replica.ask(REPLICA_SQL) or "null") if exists else None
             ready, why, action = decide(json.loads(s) if s else None, r, (version(pi_version), version(pc + "/version")))
         want, again = tracker.step(time.monotonic(), ready, action)

@@ -70,6 +70,21 @@ deploy_web() {
     pi_failed "rolled back to ${prev:-ничего}"
 }
 
+# Отчёты prod может считать ПК по живой копии базы (спека report-acceleration). На время
+# выката их считает Pi: копия и wallet-report на ПК ещё прежние. Файл видит контроллер
+# report-accel.py; копию под новую схему базы он потом создаёт сам.
+accel_hold() {
+    touch "$STATE_DIR/report-accel.hold"
+    trap 'rm -f "$STATE_DIR/report-accel.hold"' EXIT
+    sleep 11 # контроллер смотрит на файл раз в 5 с
+}
+
+# Та же версия wallet-report — на ПК. Не вышло — не беда: версии разные, отчёты считает Pi.
+satellite_report() {
+    SATELLITE_MIGRATE=0 bash "$SATELLITE_UP" && satellite_smoke wallet-report "$version" \
+        || echo "ВНИМАНИЕ: wallet-report $image_tag на ПК не обновлён, отчёты считает Pi" >&2
+}
+
 deploy_armv6() {
     local artifact="ghcr.io/wallettransactions/$service-armv6:$image_tag" arm_rev args=()
     docker pull -q --platform linux/arm/v6 "$artifact" >/dev/null || die "артефакта $artifact ещё нет"
@@ -77,6 +92,7 @@ deploy_armv6() {
     [[ -n "$revision" && "$arm_rev" == "$revision" ]] \
         || die "артефакт ARMv6 собран из коммита '${arm_rev:0:8}', а проверенный образ — из '${revision:0:8}'"
 
+    [[ "$service" != wallet-api && "$service" != wallet-report ]] || accel_hold
     service_vars "$service"
     if [[ $rollback -eq 1 ]]; then
         args=(--no-migrate)
@@ -91,6 +107,7 @@ deploy_armv6() {
         pi_failed "smoke не прошёл, прежний бинарник возвращён"
     fi
     set_tag "$service" "$image_tag"
+    [[ "$service" != wallet-report ]] || satellite_report
     docker rmi "$artifact" >/dev/null 2>&1 || true
 }
 

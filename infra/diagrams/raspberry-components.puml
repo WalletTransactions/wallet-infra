@@ -17,6 +17,7 @@ node "Raspberry Pi 1 B — всегда включена\nsystemd, без Docker
   component "wallet-telegram :8086" as bot
   component "nginx: wallet-web :8083" as web
   component "nginx pc-proxy\n:8087 ai, :8089 docs" as proxy
+  component "nginx отчёты :8094\nПК, при отказе Pi" as rep
   component "nginx pc-only :18080\nтолько адрес ПК" as only
   database "PostgreSQL 17" as pg
   database "Redis, AOF" as redis
@@ -28,8 +29,11 @@ node "ПК — включён не всегда" as pc {
   package "wallet-satellite" {
     component "wallet-ai :18087" as ai
     component "wallet-docs :18089" as docs
-    database "PostgreSQL 17 + pgvector" as pgv
+    database "PostgreSQL 17 + pgvector\nи копия базы wallet" as pgv
+    component "report-gate :18084" as gate
+    component "wallet-report" as preport
   }
+  component "report-accel\nконтроль готовности" as accel
   component "LM Studio" as lm
   component "Jenkins" as jenkins
   package "wallet-logging (по желанию)" {
@@ -43,17 +47,23 @@ client --> ts
 ts --> gw
 gw --> auth
 gw --> api
-gw --> report
+gw --> rep
+rep --> report
+rep ..> gate : ПК готов
+gate --> preport
+preport --> pgv : только чтение
+accel --> gate : открыть, закрыть
+pgv ..> pg : логическая репликация
 gw --> mcp
 gw --> web
 gw ..> proxy : /api/ai, /api/docs
 bot --> tg : long polling
 bot --> auth
 bot --> api
-bot --> report
+bot --> rep
 bot ..> proxy
 mcp --> auth : обмен токена
-mcp --> report
+mcp --> rep
 auth --> redis
 auth --> pg
 api --> pg
@@ -64,7 +74,7 @@ proxy ..> docs
 ai ..> only : JWKS, обмен, отчёты, MCP
 docs ..> only : JWKS
 only --> auth
-only --> report
+only --> rep
 only --> mcp
 ai --> pgv
 docs --> pgv
