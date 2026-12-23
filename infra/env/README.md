@@ -73,6 +73,7 @@ Grafana). Прочие файлы в `wallet-secrets/` (токены GitHub, у�
 | --- | --- | --- |
 | `tags.env` | теги выкатанных образов | контур не поднимется до следующего выката |
 | `infra/` | checkout выкатанного тега wallet-infra | берётся рабочая папка до выката wallet-infra |
+| `report-accel.off` (только prod) | файл есть — отчёты считает Pi, а не ПК | ничего, он и создаётся вручную |
 | `on-pi`, `satellite.net` (только prod) | prod живёт на Raspberry Pi; адреса для спутника | **удаление `on-pi` разрешает поднять старый prod** — см. «Prod на Raspberry Pi» |
 | `verified`, `history` | проверенные digest'ы и журнал выкатов | пропадёт история и список для отката |
 | `generated/` | (`generated/mtls` — 700: внутри ключи сервисов) Caddyfile, `google-auth.env`/`wallet-gateway.env`-перекрытия, сертификаты mTLS сервисов, ACL Redis, `ca/ca.crt` (публичная копия корня для `/ca.crt`) | пересоздаётся при любом вызове compose через скрипты; руками не править |
