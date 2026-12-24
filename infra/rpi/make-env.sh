@@ -78,6 +78,17 @@ auth_url="$(url AUTH)"; wallet_url="$(url WALLET)"; tg_url="$(url TELEGRAM)"
 reader_pass="$(get "$DB" READER_POSTGRES_PASSWORD)"
 wallet_db="$(get "$DB" WALLET_POSTGRES_DB)"
 
+# Пароль Redis на Pi (wallet-infra#146, п.1): без него любой локальный процесс
+# пишет чужие refresh_token → захват аккаунта. Источник — $OUT/redis-password,
+# его создаёт infra/rpi/setup-redis.sh (там же ставит requirepass в Redis), а
+# make-env только подхватывает. Нет файла (не настроено) — строки нет, поведение
+# прежнее (без AUTH). Пользователь — default (requirepass), поэтому только
+# REDIS_PASSWORD, без REDIS_USERNAME (см. google-auth redis_client: пустой
+# username → `AUTH <пароль>`).
+redis_pw="$(cat "$OUT/redis-password" 2>/dev/null || true)"
+redis_auth_line=""
+[[ -n "$redis_pw" ]] && redis_auth_line="REDIS_PASSWORD=$redis_pw"
+
 # /internal/* — только на отдельном порту 8081: наружу его выставляет nginx и лишь для ПК.
 write google-auth <<ENV
 HOST=127.0.0.1
@@ -91,6 +102,7 @@ DATABASE_POOL_SIZE=2
 REDIS_HOST=127.0.0.1
 REDIS_PORT=6379
 REDIS_POOL_SIZE=2
+$redis_auth_line
 JWT_RSA_PRIVATE_KEY_PATH=/etc/wallet/jwt_signing_key.pem
 GOOGLE_CLIENT_ID=$google_id
 GOOGLE_CLIENT_SECRET=$google_secret
