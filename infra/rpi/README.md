@@ -17,6 +17,8 @@ systemd, вход один — `tailscale serve` (:8443) → wallet-gateway. П�
 | `bash infra/rpi/setup-metrics.sh` | node-exporter: CPU, память и сеть платы для Grafana на ПК; после него — `setup-pc-link.sh` |
 | `bash infra/rpi/setup-replication.sh` | живая копия базы wallet для ПК: репликация, роль `replicator`, вход только с ПК; первый запуск перезапускает Postgres |
 | `bash infra/rpi/setup-redis.sh` | сохранять сессии в Redis на карту (AOF) |
+| `bash infra/rpi/setup-firewall.sh` | nftables input-фильтр: пускать только loopback/established/tailscale0/ICMP/DHCP, закрыть LAN; авто-откат через `$TIMEOUT`c без подтверждения (wallet-infra#146) |
+| `bash infra/rpi/setup-unattended-upgrades.sh` | авто-установка security-патчей Debian, без авто-ребута (wallet-infra#146) |
 | `bash infra/rpi/setup-backup.sh` | суточный дамп баз на самой Pi |
 | `bash infra/env/pi-backup-pull.sh` | забрать новые дампы с Pi на ПК; раз в час это делает job Jenkins `rpi-backup` |
 | `bash infra/rpi/restore-check.sh [каталог]` | развернуть дамп во временной базе, посчитать таблицы и операции |
