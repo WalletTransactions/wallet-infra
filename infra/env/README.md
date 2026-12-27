@@ -189,6 +189,8 @@ openssl genrsa -out "$S/jwt_signing_key.pem" 2048 && chmod 644 "$S/jwt_signing_k
   потока (`AI_STREAM_MAX`, `AI_STREAM_MAX_PER_USER`, `AI_STREAM_PING_SECS`,
   у гейтвея `GATEWAY_STREAMS_MAX`) имеют рабочие умолчания и в compose не
   выведены.
+- `WALLET_LOG_LEVEL` — `LOG_LEVEL` всех C++-сервисов, без строки `info`. `debug`
+  пишет каждый SQL-запрос, включать на время разбора.
 - `LEDGER_ICON_UPLOAD` (wallet-api, change optional-icon-upload) — тоже из
   `infra/env/<env>.env`, не из `wallet-api.env`: `on` — приём своих иконок
   пользователей, `off` (по умолчанию) — `403 icon_upload_disabled` на загрузку,
