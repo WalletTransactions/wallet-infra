@@ -97,7 +97,7 @@ jobs:
           path: pkg
           retention-days: 3
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
         if: inputs.publish
 
       # provenance: false — одиночный манифест, digest не меняется при копировании.
