@@ -5,12 +5,15 @@
 #
 #   infra/rpi/restore-check.sh [каталог копии]   # по умолчанию последняя в wallet-backups/rpi
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/../env/dump-crypt.sh"
 
 ROOT="${WALLET_BACKUP_DIR:-/run/media/ivan/DATA/wallet-backups}/rpi"
 DIR="${1:-$(ls -1d "$ROOT"/2* | sort | tail -n 1)}"
 echo "копия: $DIR"
 IMAGE="${PG_IMAGE:-postgres:17}"   # версия сервера на Pi — 17; pg_restore старее дамп не прочтёт (нужен bash — не alpine)
 
+PLAIN_TMP=""; trap '[[ -z "$PLAIN_TMP" ]] || rm -rf "$PLAIN_TMP"' EXIT
+dump_plain_dir "$DIR"; DIR="$PLAIN"   # зашифрованная копия — расшифровать в память
 (cd "$DIR" && sha256sum -c SHA256SUMS)
 
 docker run --rm --network none -v "$DIR:/dumps:ro" -e POSTGRES_PASSWORD=check "$IMAGE" bash -c '
