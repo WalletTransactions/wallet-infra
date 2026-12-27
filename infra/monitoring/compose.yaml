@@ -31,7 +31,7 @@
 name: wallet-monitoring
 
 x-postgres-exporter: &postgres-exporter
-  image: docker.io/prometheuscommunity/postgres-exporter:v0.15.0
+  image: docker.io/prometheuscommunity/postgres-exporter:v0.15.0@sha256:386b12d19eab2a37d7cd8ca8b4c7491cc7a830d9581f49af6c98a393da9605e6
   restart: "no"
   volumes:
     - ./postgres-exporter/queries.yaml:/etc/postgres_exporter/queries.yaml:ro
@@ -63,7 +63,7 @@ services:
   # fsHandler на каждый контейнер.
   # Проверить: curl http://localhost:18080/metrics | grep 'container_cpu.*wallet-prod'
   cadvisor:
-    image: ghcr.io/google/cadvisor:0.55.1
+    image: ghcr.io/google/cadvisor:0.55.1@sha256:e02855207ec07bb45ee41f720645945251f093f24c28f8c29cf718490f784922
     restart: "no"
     privileged: true
     volumes:
@@ -87,7 +87,7 @@ services:
   # В отличие от cadvisor выше, читает /proc, /sys напрямую, поэтому надёжный
   # фолбэк, если разбивка по контейнерам недоступна.
   node-exporter:
-    image: docker.io/prom/node-exporter:v1.8.2
+    image: docker.io/prom/node-exporter:v1.8.2@sha256:4032c6d5bfd752342c3e631c2f1de93ba6b86c41db6b167b9a35372c139e7706
     restart: "no"
     volumes:
       - /proc:/host/proc:ro
@@ -153,7 +153,7 @@ services:
   # commands_processed_total и т.п.). Без depends_on — см. postgres-exporter.
   redis-exporter-prod:
     profiles: [prod-on-pc]
-    image: docker.io/oliver006/redis_exporter:v1.62.0
+    image: docker.io/oliver006/redis_exporter:v1.62.0@sha256:c5a968ba5f30bab5e12181cceb89c4ed37cb4fe4d85490b5b66c7cfe4750b5e8
     restart: "no"
     environment:
       REDIS_ADDR: redis://redis-prod:6379
@@ -168,7 +168,7 @@ services:
       - wallet-prod
 
   redis-exporter-test:
-    image: docker.io/oliver006/redis_exporter:v1.62.0
+    image: docker.io/oliver006/redis_exporter:v1.62.0@sha256:c5a968ba5f30bab5e12181cceb89c4ed37cb4fe4d85490b5b66c7cfe4750b5e8
     restart: "no"
     environment:
       REDIS_ADDR: redis://redis-test:6379
@@ -188,7 +188,7 @@ services:
   # prometheus.yml) — это стенд для оперативного анализа человеком через
   # Grafana ниже, не автоматика с пейджингом.
   prometheus:
-    image: docker.io/prom/prometheus:v2.53.0
+    image: docker.io/prom/prometheus:v2.53.0@sha256:075b1ba2c4ebb04bc3a6ab86c06ec8d8099f8fda1c96ef6d104d9bb1def1d8bc
     restart: "no"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -219,7 +219,7 @@ services:
   # ещё и перезадаёт пароль admin командой grafana cli — так смена пароля в
   # monitoring.env доезжает и до уже существующего тома.
   grafana:
-    image: docker.io/grafana/grafana:11.1.0
+    image: docker.io/grafana/grafana:11.1.0@sha256:079600c9517b678c10cda6006b4487d3174512fd4c6cface37df7822756ed7a5
     restart: "no"
     environment:
       GF_SECURITY_ADMIN_USER: admin

@@ -34,7 +34,7 @@ services:
   # password found". Сам пароль по факту не используется: security-плагин
   # всё равно выключен в рантайме, это заглушка для прохождения проверки.
   opensearch:
-    image: docker.io/opensearchproject/opensearch:2
+    image: docker.io/opensearchproject/opensearch:2@sha256:8690b204fe914c60ca76d451ac73bc0481e034d32d3779944c8caca56a2b003f
     restart: "no"
     environment:
       - discovery.type=single-node
@@ -57,7 +57,7 @@ services:
       - "127.0.0.1:19200:9200"
 
   opensearch-dashboards:
-    image: docker.io/opensearchproject/opensearch-dashboards:2
+    image: docker.io/opensearchproject/opensearch-dashboards:2@sha256:7aaefffac1660cab61ecf1e52fdcde6c156587a020dfa9246d529ea5e784dcee
     restart: "no"
     environment:
       OPENSEARCH_HOSTS: http://opensearch:9200
@@ -75,7 +75,7 @@ services:
   # завершается с Exited(0). fluent-bit ждёт его завершения, чтобы первый же
   # дневной индекс создался уже по шаблону и под политикой.
   opensearch-init:
-    image: docker.io/curlimages/curl:8.9.1
+    image: docker.io/curlimages/curl:8.9.1@sha256:8addc281f0ea517409209f76832b6ddc2cabc3264feb1ebbec2a2521ffad24e4
     volumes:
       - ./opensearch-init.sh:/init/opensearch-init.sh:ro
       - ./index_template.json:/init/index_template.json:ro
@@ -91,7 +91,7 @@ services:
   # кодом 0 после импорта — Exited(0) в `docker ps -a` для этого сервиса
   # ожидаем, это не сбой, поэтому restart здесь не задан.
   dashboards-init:
-    image: docker.io/curlimages/curl:8.9.1
+    image: docker.io/curlimages/curl:8.9.1@sha256:8addc281f0ea517409209f76832b6ddc2cabc3264feb1ebbec2a2521ffad24e4
     volumes:
       - ./saved_objects.ndjson:/tmp/saved_objects.ndjson:ro
     depends_on:
@@ -119,7 +119,7 @@ services:
   # fluent-bit.conf (префиксы wallet-prod-/wallet-test- = compose-проекты
   # контуров); поле env — контур, по тому же префиксу.
   fluent-bit:
-    image: docker.io/fluent/fluent-bit:3.1
+    image: docker.io/fluent/fluent-bit:3.1@sha256:e72c08d2ec8d93999dfb74b17bd0ec8bcb07fedde0d53308f59e7aa0b5f293e1
     restart: "no"
     volumes:
       - /etc/machine-id:/etc/machine-id:ro
@@ -139,7 +139,7 @@ services:
   # Prod на Raspberry Pi: забирает журнал платы, пока стек поднят (pi-journal.sh). Ключ
   # умеет только читать журнал сервисов; нет ключа — контейнер ничего не делает.
   pi-journal:
-    image: docker.io/alpine/git:2.49.1   # alpine с ssh-клиентом
+    image: docker.io/alpine/git:2.49.1@sha256:c0280cf9572316299b08544065d3bf35db65043d5e3963982ec50647d2746e26   # alpine с ssh-клиентом
     restart: "no"
     init: true
     mem_limit: 64m

@@ -60,7 +60,7 @@ services:
     # для wallet-docs (change wallet-docs-assistant, design D1). Смена с
     # прежнего alpine-образа пересоздаёт том: musl и glibc сортируют строки
     # по-разному, индексы старого тома недостоверны (design D2).
-    image: docker.io/pgvector/pgvector:pg16
+    image: docker.io/pgvector/pgvector:pg16@sha256:0dd3149a06e4579a0d70d8fef9945636cd514005e7237deb27f9b67886f8dc4f
     mem_limit: 384m
     # shared_preload_libraries — грузит pg_stat_statements в разделяемую
     # память кластера при старте postgres (CREATE EXTENSION в init-db.sh без
@@ -127,7 +127,7 @@ services:
   # Без пароля: порт наружу не публикуется, доступ только из сети контура.
   redis:
     <<: *service
-    image: docker.io/library/redis:7-alpine
+    image: docker.io/library/redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     mem_limit: 64m
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
@@ -191,7 +191,7 @@ services:
     mem_limit: 32m
     # Никакого env_file — nginx статики не читает переменные окружения, а
     # сама статика не содержит секретов/адресов бекендов (см. README).
-    # wget — busybox wget, уже есть в образе nginx:1.27-alpine. 127.0.0.1, не
+    # wget — busybox wget, уже есть в образе nginx:1.30.9-alpine. 127.0.0.1, не
     # localhost: "localhost" в этом образе резолвится только в ::1, а nginx
     # слушает только IPv4 (см. nginx.conf).
     healthcheck:
@@ -493,7 +493,7 @@ services:
   # пересоздаёт прокси, Caddy сам файлы не перечитывает.
   tls-proxy:
     <<: *service
-    image: docker.io/library/caddy:2.10.2-alpine
+    image: docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     profiles: [tls]
     mem_limit: 64m
     labels:

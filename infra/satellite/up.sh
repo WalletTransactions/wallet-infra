@@ -68,7 +68,7 @@ migrate() {
         db="${1^^}_POSTGRES_DB"
         export DB_URL="postgres://$MIGRATOR_POSTGRES_USER:$MIGRATOR_POSTGRES_PASSWORD@db:5432/${!db}?sslmode=disable"
         docker run --rm --network wallet-satellite_satellite -e DB_URL -v "$volume:/migrations:ro" --entrypoint sh \
-            docker.io/migrate/migrate:v4.18.3 -c 'exec migrate -path=/migrations -database "$DB_URL" up'
+            docker.io/migrate/migrate:v4.18.3@sha256:39b59b389634e43bb3f2d4e94bc1edef0775ec2a9a3540ce6a2cf330e5daae55 -c 'exec migrate -path=/migrations -database "$DB_URL" up'
     ) || rc=$?
     docker volume rm -f "$volume" >/dev/null
     [[ $rc -eq 0 ]] || die "миграции $1 не прошли"

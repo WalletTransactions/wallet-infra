@@ -1,0 +1,15 @@
+# Образы закреплены по digest (#150): сами они не обновятся, новую версию
+# предлагает PR от Dependabot, выкат — обычным путём через test.
+version: 2
+updates:
+  - package-ecosystem: docker-compose
+    directories: ["/", "/infra/logging", "/infra/monitoring"]
+    schedule: {interval: weekly}
+    groups:
+      images: {patterns: ["*"], update-types: [minor, patch]}
+    ignore:
+      # Мажорная версия Postgres, OpenSearch и Redis — это миграция данных.
+      - {dependency-name: "*", update-types: ["version-update:semver-major"]}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
