@@ -39,9 +39,8 @@ fi
 chmod 600 "$PWFILE" 2>/dev/null || true
 REDIS_PW="$(cat "$PWFILE")"
 
-# REDIS_PW передаём через env команды ssh (не в тело скрипта): значение hex,
-# не печатается этим скриптом.
-ssh -i "$PI_KEY" -o BatchMode=yes "$PI" "REDIS_PW='$REDIS_PW' bash -s" <<'REMOTE'
+# Пароль — первой строкой stdin: в аргументах его видно в ps, а у sudo — и в журнале.
+{ printf "REDIS_PW='%s'\n" "$REDIS_PW"; cat <<'REMOTE'
 set -euo pipefail
 conf=/etc/redis/redis.conf
 info() { redis-cli info persistence | tr -d '\r' | sed -n "s/^$1://p"; }
@@ -71,6 +70,7 @@ set_conf() {
     fi
 }
 sudo cp -n "$conf" "$conf.before-aof"
+sudo grep -q "^requirepass " "$conf" || sudo cp -p "$conf" "$conf.before-auth"
 set_conf appendonly yes
 set_conf appendfsync everysec
 set_conf auto-aof-rewrite-min-size 8mb
@@ -81,10 +81,11 @@ set_conf auto-aof-rewrite-min-size 8mb
 # выката), затем сохраняем в конфиг, чтобы пережило перезагрузку.
 cur="$(redis-cli config get requirepass | tail -n1 || true)"
 if [[ "$cur" != "$REDIS_PW" ]]; then
-    redis-cli config set requirepass "$REDIS_PW" >/dev/null
+    printf 'config set requirepass %s\n' "$REDIS_PW" | redis-cli >/dev/null
     export REDISCLI_AUTH="$REDIS_PW"
 fi
-set_conf requirepass "$REDIS_PW"   # значение hex — безопасно для sed-разделителя |
+sudo sed -i "/^requirepass /d" "$conf"
+echo "requirepass $REDIS_PW" | sudo tee -a "$conf" >/dev/null
 
 echo "AOF включён, ключей: $(redis-cli dbsize)"
 echo "requirepass: активен (redis-cli ping под AUTH → $(redis-cli ping))"
@@ -95,3 +96,4 @@ else
 fi
 sudo ls -la /var/lib/redis/appendonlydir
 REMOTE
+} | ssh -i "$PI_KEY" -o BatchMode=yes "$PI" 'bash -s'
