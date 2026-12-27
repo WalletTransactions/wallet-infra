@@ -97,6 +97,8 @@ Grafana). Прочие файлы в `wallet-secrets/` (токены GitHub, у�
 | `up.sh <env>` | Сеть → db, redis → миграции всех баз → остальные сервисы, ждёт healthy. Повторный запуск безопасен |
 | `deploy.sh <env> <сервис> <тег> [--rollback]` | Выкат одной версии: гейт, дамп, миграции, сервис, smoke, автооткат — см. «Выкат и откат» |
 | `migrate.sh <env> <база> [образ] [команда]` | Миграции одной базы из образа сервиса (`/migrations`), по умолчанию `up` — см. `../db/README.md`, «Миграции» |
+| `shared-secrets.sh` | Какие секреты у test те же, что у prod (по хэшам, без значений); код 1 — есть общие |
+| `dump-crypt.sh setup\|seal\|open` | Ключ для шифрования дампов на ПК — см. «Дампы» |
 | `backup.sh <env> [--label <метка>] [<база>...]` | Дамп баз ролью `dumper` в `${WALLET_BACKUP_DIR}`, с ротацией — см. «Дампы» |
 | `release-watch.sh` | Что пора выкатить: новые теги в ghcr и git-теги wallet-infra против контуров; печатает `<env> <сервис> <тег>`, сам не выкатывает — см. «Выкат и откат» |
 | `test-refresh.sh` | Перезаливка данных test из prod с вычисткой — см. «Данные test» |
@@ -847,6 +849,17 @@ grep -c 'BEGIN CERTIFICATE' "$S/google-auth/ca.pem"   # 2 на шагах 2–3,
 (без docker).
 
 ## Дампы
+
+**Шифрование.** `bash infra/env/dump-crypt.sh setup` один раз создаёт ключ
+(`~/.config/wallet-secrets/dumps`) и спрашивает пароль. После этого `backup.sh` и
+`pi-backup-pull.sh` пишут на диск только `<…>.dump.enc`, а `restore.sh` и
+`restore-check.sh` спрашивают пароль сами. Прежние дампы: `dump-crypt.sh seal
+<каталог>`. **Пароль и `private.pem` сохраните отдельно от ПК**: без них дампы с ПК
+не прочитать. Ключа нет — дампы пишутся без шифрования.
+
+**Файлы на диске DATA (NTFS) прав не имеют**: `chmod` там ничего не меняет. Секреты
+держать только в `~/.config/wallet-secrets`; проектные `.env` — ссылки на
+`~/.config/wallet-secrets/dev/`.
 
 `backup.sh` снимает `pg_dump -Fc` ролью `dumper` (только чтение) в
 `${WALLET_BACKUP_DIR}/<env>/<база>/<время>_<метка>.dump` и проверяет, что

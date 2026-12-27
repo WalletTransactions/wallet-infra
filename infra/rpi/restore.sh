@@ -12,10 +12,14 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/lib.sh"
+source "$HERE/../env/dump-crypt.sh"
 
 DIR="${1:?каталог копии, например /run/media/ivan/DATA/wallet-backups/rpi/<время>}"
 STAMP="$(basename "$DIR")"
 [[ "$STAMP" =~ ^[0-9]{8}T[0-9]{6}$ ]] || die "имя каталога должно быть временем дампа: $STAMP"
+STAGE="" PLAIN_TMP=""
+trap 'rm -rf ${STAGE:+"$STAGE"} ${PLAIN_TMP:+"$PLAIN_TMP"}' EXIT
+dump_plain_dir "$DIR" || die "копия не расшифрована"; DIR="$PLAIN"
 (cd "$DIR" && sha256sum --quiet -c SHA256SUMS) || die "контрольная сумма не сошлась"
 DBS="$(db_value AUTH_POSTGRES_DB) $(db_value WALLET_POSTGRES_DB) $(db_value TELEGRAM_POSTGRES_DB)"
 for db in $DBS; do
@@ -34,7 +38,7 @@ if [[ "${2:-}" != "--confirm" || "${3:-}" != "$STAMP" ]]; then
     exit 2
 fi
 
-STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
+STAGE="$(mktemp -d)"
 cp "$HERE/fingerprint.sql" "$STAGE/"
 [[ -z "${EXPECT_FINGERPRINT:-}" ]] || cp "$EXPECT_FINGERPRINT" "$STAGE/expected"
 tar -c -C "$DIR" $(printf '%s.dump ' $DBS) -C "$STAGE" . | pi 'rm -rf ~/stage-restore; mkdir -m 700 ~/stage-restore; tar -x -C ~/stage-restore'

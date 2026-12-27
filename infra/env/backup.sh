@@ -16,9 +16,12 @@
 # Ротация в каталоге каждой базы: 7 последних "daily" и 3 последних
 # остальных (дампы перед выкатами). Файл, который не читается pg_restore -l,
 # не сохраняется, и скрипт завершается ошибкой — выкат в prod тогда не идёт.
+#
+# Есть ключ дампов (dump-crypt.sh) — на диск ложится только <…>.dump.enc.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/dump-crypt.sh"
 
 KEEP_DAILY=7
 KEEP_OTHER=3
@@ -66,6 +69,8 @@ fi
 [[ -n "$db_container" ]] || die "db контура $ENV_NAME не запущена"
 
 stamp="$(date +%Y%m%dT%H%M%S)"
+work=""
+if dump_sealing; then work="$(dump_workdir)"; trap 'rm -rf "$work"' EXIT; fi
 for base in "${bases[@]}"; do
     db_var="${base^^}_POSTGRES_DB"
     db_name="${!db_var:?в db.env не задан $db_var}"
@@ -73,23 +78,30 @@ for base in "${bases[@]}"; do
     mkdir -p "$dir"
     file="$dir/${stamp}_${label}.dump"
 
+    plain="${work:+$work/$base}"; plain="${plain:-$file.tmp}"
     echo "==> [$ENV_NAME] дамп $base ($db_name) → $file"
     # Пароль — через окружение docker exec (-e без значения), не аргументом.
     if ! PGPASSWORD="$DUMPER_POSTGRES_PASSWORD" docker exec -e PGPASSWORD "$db_container" \
-            pg_dump -h 127.0.0.1 -U "$DUMPER_POSTGRES_USER" -d "$db_name" -Fc > "$file.tmp"; then
-        rm -f "$file.tmp"
+            pg_dump -h 127.0.0.1 -U "$DUMPER_POSTGRES_USER" -d "$db_name" -Fc > "$plain"; then
+        rm -f "$plain"
         die "pg_dump $db_name не удался"
     fi
-    if ! docker exec -i "$db_container" pg_restore -l < "$file.tmp" > /dev/null; then
-        rm -f "$file.tmp"
+    if ! docker exec -i "$db_container" pg_restore -l < "$plain" > /dev/null; then
+        rm -f "$plain"
         die "дамп $db_name не читается pg_restore -l"
     fi
-    mv "$file.tmp" "$file"
+    if [[ -n "$work" ]]; then
+        file="$file.enc"
+        dump_seal "$plain" "$file" || die "дамп $db_name не зашифрован"
+        rm -f "$plain"
+    else
+        mv "$plain" "$file"
+    fi
     echo "    $(du -h "$file" | cut -f1)"
 
     # Ротация: имена начинаются с времени, поэтому sort по имени = по времени.
-    find "$dir" -maxdepth 1 -name '*_daily.dump' -printf '%f\n' | sort -r \
+    find "$dir" -maxdepth 1 \( -name '*_daily.dump' -o -name '*_daily.dump.enc' \) -printf '%f\n' | sort -r \
         | tail -n +$((KEEP_DAILY + 1)) | while read -r old; do rm -f "$dir/$old"; done
-    find "$dir" -maxdepth 1 -name '*.dump' ! -name '*_daily.dump' -printf '%f\n' | sort -r \
+    find "$dir" -maxdepth 1 \( -name '*.dump' -o -name '*.dump.enc' \) ! -name '*_daily.dump*' -printf '%f\n' | sort -r \
         | tail -n +$((KEEP_OTHER + 1)) | while read -r old; do rm -f "$dir/$old"; done
 done

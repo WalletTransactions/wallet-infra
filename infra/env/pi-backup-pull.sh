@@ -8,8 +8,10 @@
 # Ошибка, если самому новому дампу на Pi больше 48 часов.
 #
 # Ключ умеет только читать дампы; его и ssh_config готовит infra/rpi/setup-backup.sh.
+# Есть ключ дампов (dump-crypt.sh) — открытый дамп живёт только в памяти, на диске *.dump.enc.
 set -euo pipefail
 umask 077
+source "$(dirname "${BASH_SOURCE[0]}")/dump-crypt.sh"
 
 SSH_CONFIG="${PI_BACKUP_SSH_CONFIG:-$HOME/.config/wallet-secrets/rpi/backup/ssh_config}"
 DEST="${WALLET_BACKUP_DIR:-/run/media/ivan/DATA/wallet-backups}/rpi"
@@ -28,7 +30,10 @@ exec 9> "$DEST/.lock"
 flock -n 9 || die "копирование уже идёт"
 rm -rf "$DEST"/.partial.*
 tmp="$DEST/.partial.$$"
-trap 'rm -rf "$tmp"' EXIT
+# work — куда распаковать и где проверить; с ключом это память, а не диск.
+work="$tmp"
+if dump_sealing; then work="$(dump_workdir)"; fi
+trap 'rm -rf "$tmp"; [[ "$work" == "$tmp" ]] || rm -rf "$work"' EXIT
 
 list="$(remote list)" || die "Pi недоступна"
 newest=""
@@ -39,12 +44,20 @@ for stamp in $list; do
     # Старше срока хранения не забираем: ротация удалила бы и скачала снова.
     (( $(date +%s) - $(epoch "$stamp") < KEEP_DAYS * 86400 )) || continue
     mkdir "$tmp"
-    remote get "$stamp" | tar -x -C "$tmp" --no-same-owner --no-same-permissions
-    (cd "$tmp/$stamp" && sha256sum --quiet -c SHA256SUMS) || die "$stamp: контрольная сумма не сошлась"
-    for dump in "$tmp/$stamp"/*.dump; do
+    remote get "$stamp" | tar -x -C "$work" --no-same-owner --no-same-permissions
+    (cd "$work/$stamp" && sha256sum --quiet -c SHA256SUMS) || die "$stamp: контрольная сумма не сошлась"
+    for dump in "$work/$stamp"/*.dump; do
         docker run --rm -i --network none postgres:17 pg_restore -l < "$dump" > /dev/null \
             || die "$stamp: $(basename "$dump") не читается pg_restore"
     done
+    if [[ "$work" != "$tmp" ]]; then
+        mkdir "$tmp/$stamp"
+        for dump in "$work/$stamp"/*.dump; do
+            dump_seal "$dump" "$tmp/$stamp/$(basename "$dump").enc" || die "$stamp: не зашифрован"
+        done
+        cp "$work/$stamp/SHA256SUMS" "$tmp/$stamp/"
+        rm -rf "${work:?}/$stamp"
+    fi
     mv "$tmp/$stamp" "$DEST/$stamp"
     rmdir "$tmp"
     echo "новая копия: $DEST/$stamp ($(du -sh "$DEST/$stamp" | cut -f1))"
