@@ -3,8 +3,8 @@
 # unattended-upgrades обновления безопасности не ставятся сами, и свежесть
 # nginx/openssh/redis со временем деградирует. На Pi 1 стоит Raspbian: отдельного
 # security-источника у него нет, исправления приходят в общий trixie, поэтому
-# разрешён весь origin Raspbian. Ядро, прошивка (Raspberry Pi Foundation) и
-# tailscale сами не обновляются. С авто-очисткой, без
+# разрешён весь origin Raspbian и Raspberry Pi Foundation (оттуда идут openssl и
+# libc). Ядро, прошивка, NetworkManager и tailscale сами не обновляются. С авто-очисткой, без
 # авто-ребута (Pi — prod; перезагрузку планирует владелец). Идемпотентно.
 #
 #   infra/rpi/setup-unattended-upgrades.sh
@@ -22,6 +22,17 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unattended-upgrades a
 sudo tee /etc/apt/apt.conf.d/50unattended-upgrades-wallet >/dev/null <<'CONF'
 Unattended-Upgrade::Origins-Pattern {
     "origin=Raspbian,codename=${distro_codename},label=Raspbian";
+    "origin=Raspberry Pi Foundation,codename=${distro_codename}";
+};
+// Начала имён: то, после чего Pi может не загрузиться или потерять сеть, — вручную.
+Unattended-Upgrade::Package-Blacklist {
+    "linux-";
+    "raspi-firmware";
+    "raspberrypi-";
+    "rpi-eeprom";
+    "firmware-";
+    "network-manager";
+    "libnm0";
 };
 // Чистим старые зависимости и загруженные пакеты — карта Pi невелика.
 Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
@@ -35,8 +46,10 @@ Unattended-Upgrade::SyslogEnable "true";
 CONF
 
 # Фильтр, который не совпал ни с одним источником, молча не обновляет ничего.
-apt-cache policy | grep 'o=Raspbian,.*l=Raspbian' >/dev/null \
-    || { echo "источника Raspbian на Pi нет — фильтр обновлений не сработает" >&2; exit 1; }
+for o in Raspbian 'Raspberry Pi Foundation'; do
+    apt-cache policy | grep "o=$o,.*n=trixie" >/dev/null \
+        || { echo "источника $o на Pi нет — фильтр обновлений не сработает" >&2; exit 1; }
+done
 
 # Включить периодический запуск apt (update + unattended-upgrade).
 sudo tee /etc/apt/apt.conf.d/20auto-upgrades-wallet >/dev/null <<'CONF'
