@@ -60,6 +60,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # -latomic: у ARMv6 нет 64-битных атомиков, httplib 0.72 берёт их из libatomic
+      # (на Pi она стоит). STANDARD_LIBRARIES — конец строки компоновки, где ей и место.
       - name: Build under qemu
         env:
           BINARY: ${{ inputs.binary }}
@@ -74,7 +76,8 @@ jobs:
               "$BUILDER" bash -ec '
                   # shellcheck disable=SC2086
                   cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release \
-                      -DGIT_COMMIT="$GIT_COMMIT" -DAPP_BUILD="$TAG" $CMAKE_ARGS
+                      -DGIT_COMMIT="$GIT_COMMIT" -DAPP_BUILD="$TAG" \
+                      -DCMAKE_CXX_STANDARD_LIBRARIES=-latomic $CMAKE_ARGS
                   time cmake --build /build --target "$BINARY" -j"$(nproc)"
                   strip -o "/out/$BINARY" "/build/$BINARY"
                   attrs="$(readelf -A "/out/$BINARY")"
