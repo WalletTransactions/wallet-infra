@@ -101,7 +101,7 @@ jobs:
         if: inputs.publish
 
       # provenance: false — одиночный манифест, digest не меняется при копировании.
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         if: inputs.publish
         with:
           context: .
