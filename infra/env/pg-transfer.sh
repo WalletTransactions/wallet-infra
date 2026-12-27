@@ -4,8 +4,7 @@
 # Пароль — через stdin, не в аргументах. Нужен infra/rpi/lib.sh.
 pi_dump() {
     [[ "$1" =~ ^[a-z_]+$ ]] || die "имя базы: $1"
-    db_value DUMPER_POSTGRES_PASSWORD | pi "read -r PGPASSWORD; export PGPASSWORD
-        exec pg_dump -h 127.0.0.1 -U '$(db_value DUMPER_POSTGRES_USER)' -Fc --no-publications '$1'"
+    { db_value DUMPER_POSTGRES_USER; db_value DUMPER_POSTGRES_PASSWORD; } | pi_do dump "$1"
 }
 
 # restore_pg17 <контейнер> <база> — дамп Postgres 17 из stdin в базу контейнера с Postgres 16.

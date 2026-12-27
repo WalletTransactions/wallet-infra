@@ -26,6 +26,11 @@ systemd, вход один — `tailscale serve` (:8443) → wallet-gateway. П�
 
 Переменные `PI` и `PI_KEY` меняют адрес и ключ SSH.
 
+**Права ключа выката (#145).** Jenkins выкатывает через `wallet-deploy` на Pi — это
+фиксированный набор команд. Диспетчер, юниты и конфиг nginx ставит владелец:
+`setup-deploy-verbs.sh`; повторять, когда меняются `infra/rpi/{deploy,systemd,nginx}`.
+Затем `setup-deploy-key.sh` ограничивает ключ. Проверка без Pi: `test-deploy-verbs.sh`.
+
 ## Сборка
 
 Бинарники под ARMv6 собирает GitHub Actions по тегу сервиса

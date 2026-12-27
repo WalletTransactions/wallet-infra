@@ -41,30 +41,4 @@ WEB_REPORTS_MAX_CONCURRENCY="${WEB_REPORTS_MAX_CONCURRENCY:-1}"
 case "$WEB_REPORTS_MAX_CONCURRENCY" in ''|*[!0-9]*) echo "WEB_REPORTS_MAX_CONCURRENCY: целое >= 0" >&2; exit 2;; esac
 printf '{"reports_max_concurrency":%s}\n' "$WEB_REPORTS_MAX_CONCURRENCY" > "$TMP/config.json"
 cp "$HERE/nginx/wallet-web.conf" "$HERE/nginx/version-json.sh" "$HERE/systemd/nginx-wallet-web.conf" "$TMP/"
-tar -C "$TMP" -cz --owner=0 --group=0 . | pi 'rm -rf ~/stage-web && mkdir ~/stage-web && tar -C ~/stage-web -xz'
-
-pi "set -e; cd ~/stage-web
-    # пакет не должен успеть открыть стандартную страницу на :80 до нашей настройки
-    printf '#!/bin/sh\nexit 101\n' | sudo tee /usr/sbin/policy-rc.d >/dev/null; sudo chmod +x /usr/sbin/policy-rc.d
-    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends nginx-light >/dev/null
-    sudo rm -f /usr/sbin/policy-rc.d
-    sudo install -d -m 755 /opt/wallet/wallet-web /etc/systemd/system/nginx.service.d
-    sudo rm -rf /opt/wallet/wallet-web/site
-    sudo cp -r site /opt/wallet/wallet-web/site
-    sudo chmod -R a+rX /opt/wallet/wallet-web
-    sudo install -m 644 version.json.in /opt/wallet/wallet-web/version.json.in
-    sudo install -m 644 config.json /opt/wallet/wallet-web/config.json
-    sudo install -m 755 version-json.sh /opt/wallet/wallet-web/version-json.sh
-    sudo install -m 644 wallet-web.conf /etc/nginx/nginx.conf
-    sudo install -m 644 nginx-wallet-web.conf /etc/systemd/system/nginx.service.d/wallet-web.conf
-    sudo nginx -t
-    sudo systemctl daemon-reload
-    sudo systemctl enable nginx.service >/dev/null 2>&1
-    sudo systemctl restart nginx.service
-    cd ~ && rm -rf ~/stage-web
-    sleep 2
-    systemctl is-active nginx.service
-    curl -s -o /dev/null -w 'GET / -> %{http_code}\n' http://127.0.0.1:8083/
-    curl -fs http://127.0.0.1:8083/version.json | tee /dev/stderr | grep -q '\"version\":\"${VERSION%%-rc.*}\"'
-    ss -ltn | grep -E ':(80|8083) ' || true
-"
+tar -C "$TMP" -cz --owner=0 --group=0 . | pi_do web "$VERSION"

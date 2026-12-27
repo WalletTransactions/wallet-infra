@@ -13,13 +13,4 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/lib.sh"
 SVC="${1:?usage: rollback.sh <сервис>}"
 service_vars "$SVC"
-
-pi "set -e
-    B=/opt/wallet/bin/$BIN
-    [ -f \$B.prev ] || { echo 'нет \$B.prev — откатываться не на что' >&2; exit 1; }
-    sudo mv \$B \$B.swap && sudo mv \$B.prev \$B && sudo mv \$B.swap \$B.prev
-    sudo systemctl restart $UNIT.service
-    sleep 3
-    systemctl is-active $UNIT.service
-    echo \"версия после отката: \$(sha256sum \$B | cut -c1-12)  (бывший: \$(sha256sum \$B.prev | cut -c1-12))\"
-"
+pi_do rollback "$SVC"

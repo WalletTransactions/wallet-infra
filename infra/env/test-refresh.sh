@@ -39,7 +39,7 @@ if env_prod_on_pi; then
     # auth, wallet, telegram — с Pi, ai — из спутника; оба на Postgres 17.
     source "$WALLET_INFRA_DIR/infra/rpi/lib.sh"
     source "$WALLET_INFRA_DIR/infra/env/pg-transfer.sh"
-    pi true || die "Pi недоступна"
+    pi_do ping || die "Pi недоступна"
     from_pi=1
     prod_db="$(docker ps -q --filter label=com.docker.compose.project=wallet-satellite \
         --filter label=com.docker.compose.service=db)"
