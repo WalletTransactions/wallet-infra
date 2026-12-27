@@ -29,7 +29,9 @@ systemd, вход один — `tailscale serve` (:8443) → wallet-gateway. П�
 **Права ключа выката (#145).** Jenkins выкатывает через `wallet-deploy` на Pi — это
 фиксированный набор команд. Диспетчер, юниты и конфиг nginx ставит владелец:
 `setup-deploy-verbs.sh`; повторять, когда меняются `infra/rpi/{deploy,systemd,nginx}`.
-Затем `setup-deploy-key.sh` ограничивает ключ. Проверка без Pi: `test-deploy-verbs.sh`.
+Затем `setup-deploy-key.sh` ограничивает ключ — до первого выката сервиса: с
+неограниченным ключом команду `ping` выполнит оболочка Pi, и выкат остановится.
+Проверка без Pi: `test-deploy-verbs.sh`.
 
 ## Сборка
 

@@ -340,8 +340,9 @@ smoke гейтвея; не прошло — прежний тег и `up.sh` е�
   `bash infra/monitoring/up.sh`.
 
 Jenkins ходит на Pi ключом из `~/.config/wallet-secrets/rpi/deploy`. Создать или
-перевыпустить (удалив старый файл): `bash infra/rpi/setup-deploy-key.sh`. Ключ даёт полный
-доступ пользователя `ivan` на Pi, но принимается только с адреса ПК в Tailscale.
+перевыпустить (удалив старый файл): `bash infra/rpi/setup-deploy-key.sh`. Ключ
+выполняет только команды `wallet-deploy` и принимается только с адреса ПК в Tailscale
+(см. `infra/rpi/README.md`, «Права ключа выката»).
 Адреса ПК и Pi контейнер Jenkins берёт из `prod/satellite.net` — файл пишет
 `infra/satellite/up.sh` при запуске на самом ПК.
 
