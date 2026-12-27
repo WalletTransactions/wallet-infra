@@ -3,6 +3,6 @@
 - [x] 1.2 `test-deploy-verbs.sh`: 41 проверка в контейнере
 
 ## 2. Pi (владелец)
-- [ ] 2.1 `setup-deploy-verbs.sh`
-- [ ] 2.2 Выкат wallet-infra и одного сервиса в prod новым путём
-- [ ] 2.3 `setup-deploy-key.sh`: ключ ограничен
+- [x] 2.1 `setup-deploy-verbs.sh`
+- [x] 2.2 Выкат wallet-infra 0.5.15 в prod, `setup-deploy-key.sh`: ключ ограничен
+- [x] 2.3 Выкат wallet-mcp 0.4.4 в prod ограниченным ключом

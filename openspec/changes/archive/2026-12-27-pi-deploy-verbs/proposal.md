@@ -20,6 +20,7 @@
 - `prod-on-pi`: что может ключ выката.
 
 ## Impact
-**Порядок:** сначала `setup-deploy-verbs.sh`, затем выкат wallet-infra в prod, один
-выкат сервиса, и только потом `setup-deploy-key.sh`. До первого шага выкат в prod и
-`test-refresh` останавливаются с подсказкой, prod не меняется.
+**Порядок:** сначала `setup-deploy-verbs.sh`, затем выкат wallet-infra в prod,
+`setup-deploy-key.sh` и только потом выкат сервиса: с неограниченным ключом команды
+`wallet-deploy` попадают в обычную оболочку. До этого выкат в prod и `test-refresh`
+останавливаются с ошибкой, prod не меняется.
