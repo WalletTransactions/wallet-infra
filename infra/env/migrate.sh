@@ -73,7 +73,7 @@ if [[ "$base" == "perf" ]]; then
     echo "==> [$ENV_NAME] $base: migrate $* (infra/db/migrations/perf)"
     docker run --rm --network "wallet-$ENV_NAME" "${tls_args[@]}" \
         -v "$COMPOSE_DIR/infra/db/migrations/perf:/migrations:ro" \
-        docker.io/migrate/migrate:v4.18.3 -path=/migrations -database "$database_url" "$@"
+        docker.io/migrate/migrate:v4.18.3@sha256:39b59b389634e43bb3f2d4e94bc1edef0775ec2a9a3540ce6a2cf330e5daae55 -path=/migrations -database "$database_url" "$@"
     # perf_reader (под ней Grafana читает историю прогонов) миграция perf
     # создаёт с паролем-литералом для локальной разработки — как wallet_reader
     # ниже. Репозиторий публичный, поэтому перезадаём после КАЖДОГО наката из
@@ -105,7 +105,7 @@ docker volume create "$volume" >/dev/null
 # --user 0: рантайм-образы работают под appuser, а корень нового тома — root.
 docker run --rm --user 0 --entrypoint cp -v "$volume:/dst" "$image" -r /migrations/. /dst/
 docker run --rm --network "wallet-$ENV_NAME" "${tls_args[@]}" -v "$volume:/migrations:ro" \
-    docker.io/migrate/migrate:v4.18.3 -path=/migrations -database "$database_url" "$@"
+    docker.io/migrate/migrate:v4.18.3@sha256:39b59b389634e43bb3f2d4e94bc1edef0775ec2a9a3540ce6a2cf330e5daae55 -path=/migrations -database "$database_url" "$@"
 
 # wallet_reader (под ней ходит wallet-report) создаёт миграция wallet-api с
 # паролем-литералом для локальной разработки

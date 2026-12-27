@@ -21,7 +21,7 @@ services:
   db:
     <<: *service
     # Postgres 17, как на Pi: сюда же ляжет реплика prod (change pc-report-accelerator).
-    image: docker.io/pgvector/pgvector:pg17
+    image: docker.io/pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     mem_limit: 384m
     environment:
       POSTGRES_USER: ${MIGRATOR_POSTGRES_USER:?}
@@ -131,7 +131,7 @@ services:
   # tmpfs: после перезагрузки ПК или контейнера гейт закрыт, пока реплику не проверят.
   report-gate:
     <<: *service
-    image: docker.io/library/nginx:1.27-alpine
+    image: docker.io/library/nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
     mem_limit: 16m
     tmpfs: [/run/gate]
     configs:

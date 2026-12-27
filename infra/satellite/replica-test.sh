@@ -27,7 +27,7 @@ server {
     location = /gate { if (!-f /run/gate/ready) { return 503; } return 204; }
 }
 CONF
-docker create --name "$N-gate" --tmpfs /run/gate -p 127.0.0.1::80 nginx:1.27-alpine >/dev/null
+docker create --name "$N-gate" --tmpfs /run/gate -p 127.0.0.1::80 nginx:1.30.9-alpine >/dev/null
 docker cp -q "$TMP/gate.conf" "$N-gate:/etc/nginx/conf.d/default.conf"
 docker start "$N-gate" >/dev/null
 URL="http://$(docker port "$N-gate" 80 | head -1)"
