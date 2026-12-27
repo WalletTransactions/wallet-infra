@@ -18,6 +18,7 @@
 #
 #   infra/rpi/setup-firewall.sh             # применить с откатом (по умолчанию)
 #   TIMEOUT=180 infra/rpi/setup-firewall.sh # другой срок отката
+#   infra/rpi/setup-firewall.sh --keep      # оставить и включать при загрузке; запускать до отката
 #   infra/rpi/setup-firewall.sh --print     # только показать ruleset, ничего не применять
 set -euo pipefail
 
@@ -67,6 +68,34 @@ if [[ "$MODE" == "--print" ]]; then
     exit 0
 fi
 
+# Новое соединение и есть проверка, что SSH через тайнет жив. Сохраняется только своя
+# таблица: полный `nft list ruleset` унёс бы и динамические правила Tailscale.
+if [[ "$MODE" == "--keep" ]]; then
+    printf '%s\n' "$RULESET" | ssh -i "$PI_KEY" -o BatchMode=yes "$PI" '
+        set -euo pipefail
+        sudo -n nft list table inet wallet_fw >/dev/null || { echo "правил нет: сначала запуск без параметров" >&2; exit 1; }
+        sudo -n touch /run/wallet-fw-keep
+        sudo -n tee /etc/wallet-fw.nft >/dev/null
+        sudo -n nft -c -f /etc/wallet-fw.nft
+        sudo -n tee /etc/systemd/system/wallet-fw.service >/dev/null <<UNIT
+[Unit]
+Description=Фаервол Pi (wallet-infra#146)
+Before=network-pre.target
+Wants=network-pre.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/wallet-fw.nft
+ExecStop=/usr/sbin/nft delete table inet wallet_fw
+[Install]
+WantedBy=multi-user.target
+UNIT
+        sudo -n systemctl daemon-reload
+        sudo -n systemctl enable --quiet wallet-fw.service
+        echo "правила оставлены, при загрузке включит wallet-fw.service"'
+    exit 0
+fi
+
 ssh -i "$PI_KEY" -o BatchMode=yes "$PI" "TIMEOUT='$TIMEOUT' bash -s" <<REMOTE
 set -euo pipefail
 command -v nft >/dev/null || sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nftables
@@ -92,9 +121,6 @@ sudo -n systemd-run --quiet --collect --on-active="\${TIMEOUT}s" --unit=wallet-f
 
 echo
 echo ">>> Проверь из ДРУГОЙ сессии, что тайнет-SSH ещё работает."
-echo ">>> ОСТАВИТЬ правила (в течение \${TIMEOUT}s):   sudo touch /run/wallet-fw-keep"
+echo ">>> ОСТАВИТЬ правила (в течение \${TIMEOUT}s), с ПК:   bash infra/rpi/setup-firewall.sh --keep"
 echo ">>> Иначе таблица wallet_fw сама снимется (таймер wallet-fw-rollback)."
-echo
-echo "Чтобы правила переживали перезагрузку (ПОСЛЕ успешной проверки):"
-echo "    sudo bash -c 'nft list ruleset > /etc/nftables.conf' && sudo systemctl enable nftables"
 REMOTE
