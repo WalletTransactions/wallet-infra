@@ -154,6 +154,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8080
+      LOG_LEVEL: ${WALLET_LOG_LEVEL:-info}
       # Служебный порт только для /internal/* (change add-internal-mtls, D11):
       # привязан к адресу алиаса в сети auth-internal, а не к 0.0.0.0, иначе его
       # достал бы любой контейнер общей сети контура. Старый образ переменные
@@ -212,6 +213,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8082
+      LOG_LEVEL: ${WALLET_LOG_LEVEL:-info}
       AUTH_SERVICE_URL: http://google-auth:8080
       DATABASE_URL: postgresql://${WALLET_POSTGRES_USER}:${WALLET_POSTGRES_PASSWORD}@db:5432/${WALLET_POSTGRES_DB}
       # Приём своих иконок пользователей (wallet-api 0.4.11+, change optional-icon-upload):
@@ -248,6 +250,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8084
+      LOG_LEVEL: ${WALLET_LOG_LEVEL:-info}
       AUTH_SERVICE_URL: http://google-auth:8080
       REPORTS_DATABASE_URL: postgresql://wallet_reader:${READER_POSTGRES_PASSWORD:?}@db:5432/${WALLET_POSTGRES_DB}
       # glibc заводит по арене malloc на поток, и каждая разрастается до пика
@@ -282,6 +285,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8087
+      LOG_LEVEL: ${WALLET_LOG_LEVEL:-info}
       AUTH_SERVICE_URL: http://google-auth:8080
       # Служебный порт google-auth для /internal/* (сеть auth-internal). Пустое
       # значение в infra/env/<env>.env (WALLET_AUTH_INTERNAL_URL=) — откат на
@@ -349,6 +353,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8088
+      LOG_LEVEL: ${WALLET_LOG_LEVEL:-info}
       # Обмен MCP-токена на JWT и JWKS.
       AUTH_SERVICE_URL: http://google-auth:8080
       # Служебный порт google-auth для /internal/* (сеть auth-internal). Пустое
@@ -397,6 +402,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8089
+      LOG_LEVEL: ${WALLET_LOG_LEVEL:-info}
       AUTH_SERVICE_URL: http://google-auth:8080
       DATABASE_URL: postgresql://${DOCS_POSTGRES_USER-}:${DOCS_POSTGRES_PASSWORD-}@db:5432/${DOCS_POSTGRES_DB-}
     extra_hosts:
@@ -431,6 +437,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8090
+      LOG_LEVEL: ${WALLET_LOG_LEVEL:-info}
       AUTH_SERVICE_URL: http://google-auth:8080
       WALLET_API_URL: http://wallet-api:8082
       WALLET_REPORT_API_URL: http://wallet-report:8084
@@ -537,6 +544,7 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: 8086
+      LOG_LEVEL: ${WALLET_LOG_LEVEL:-info}
       AUTH_SERVICE_URL: http://google-auth:8080
       # Служебный порт google-auth для /internal/* (сеть auth-internal). Пустое
       # значение в infra/env/<env>.env (WALLET_AUTH_INTERNAL_URL=) — откат на
