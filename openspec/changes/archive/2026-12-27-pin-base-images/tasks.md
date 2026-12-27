@@ -3,4 +3,4 @@
 - [x] 1.2 Dependabot
 
 ## 2. Проверка
-- [ ] 2.1 На test после rc: tls-proxy, redis, вход и страницы работают
+- [x] 2.1 На test после rc: tls-proxy, redis, вход и страницы работают
