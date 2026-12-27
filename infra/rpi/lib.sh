@@ -9,9 +9,13 @@ die() { echo "ошибка: $*" >&2; exit 1; }
 # Личного ключа нет (контейнер Jenkins) — ключ выката из setup-deploy-key.sh.
 if [[ ! -f "$PI_KEY" && -f "$SECRETS/deploy/ssh_config" ]]; then
     pi() { ssh -F "$SECRETS/deploy/ssh_config" pi-deploy "$@"; }
+    pi_do() { pi "$*"; }   # ключ выката сам запускает wallet-deploy (forced command)
 else
     pi() { ssh -i "$PI_KEY" -o BatchMode=yes -o ConnectTimeout=20 "$PI" "$@"; }
+    pi_do() { pi "sudo /usr/local/sbin/wallet-deploy --ssh '$*'"; }
 fi
+# pi_do <команда wallet-deploy> — выкат и всё, что запускает Jenkins, ходит только так.
+# pi <shell> — личный ключ владельца, для setup-*.sh и восстановления.
 
 # make_pi_key <каталог> <Host> <комментарий> — отдельный ключ к Pi и ssh_config к нему.
 # HostName — адрес, а не имя: контейнер Jenkins не знает имён tailnet.

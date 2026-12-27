@@ -16,7 +16,7 @@ SATELLITE_UP="$WALLET_INFRA_DIR/infra/satellite/up.sh"
 
 # pi_smoke — гейтвей prod отвечает.
 pi_smoke() {
-    pi 'for i in $(seq 10); do curl -fs -m 10 -o /dev/null http://127.0.0.1:8090/healthz && exit 0; sleep 3; done; exit 1' \
+    pi_do smoke \
         || { echo "smoke: /healthz гейтвея на Pi не отвечает" >&2; return 1; }
 }
 
@@ -31,8 +31,7 @@ satellite_smoke() {
 # mcp_smoke — без токена wallet-mcp обязан ответить 401 (как smoke_extra в deploy.sh).
 mcp_smoke() {
     local code
-    code="$(pi "curl -s -m 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-        --data '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}' http://127.0.0.1:8088/api/mcp/")" || true
+    code="$(pi_do smoke-mcp)" || true
     echo "    POST /api/mcp/ без токена: ${code:-нет ответа}"
     [[ "$code" == 401 ]] || { echo "smoke: wallet-mcp без токена ответил ${code:-ничего}, ожидался 401" >&2; return 1; }
 }
@@ -98,7 +97,7 @@ deploy_armv6() {
         args=(--no-migrate)
     elif [[ -n "$MIG_DIR" ]]; then
         echo "==> [prod] дамп на Pi перед миграциями"
-        pi 'sudo systemctl start wallet-backup.service && ls -1 /var/backups/wallet | tail -n 1' || pi_failed "дамп не снят"
+        pi_do backup || pi_failed "дамп не снят"
     fi
     # Не поднялся — install.sh сам возвращает прежний бинарник.
     bash "$WALLET_INFRA_DIR/infra/rpi/install.sh" "$service" "$image_tag" "${args[@]}" || pi_failed "прежний бинарник возвращён"
@@ -112,7 +111,7 @@ deploy_armv6() {
 }
 
 deploy_to_pi() {
-    pi true || die "Pi недоступна — выкат повторится позже"
+    pi_do ping || die "Pi недоступна или на ней нет wallet-deploy (infra/rpi/setup-deploy-verbs.sh) — выкат повторится позже"
     case "$service" in
         wallet-ai | wallet-docs) deploy_satellite_service ;;
         wallet-web) deploy_web ;;

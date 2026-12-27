@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# Всё, что умеет ключ выката prod на Pi (#145). Лежит в /usr/local/sbin, владелец root;
+# ставит setup-deploy-verbs.sh. Запускается через sudo: forced command ключа wallet-deploy
+#   wallet-deploy --ssh "$SSH_ORIGINAL_COMMAND"
+#
+#   ping                                    версия этого файла
+#   install <сервис> <версия|-> <migrate|no-migrate>   пакет (tar.gz) — в stdin
+#   rollback <сервис>                       прежний бинарник
+#   web <версия>                            статика wallet-web, tar.gz в stdin
+#   backup                                  дамп баз на Pi
+#   smoke | smoke-mcp                       гейтвей отвечает; mcp без токена даёт 401
+#   dump <база>                             pg_dump ролью dumper; роль и пароль — в stdin
+#
+# Пакет не доверенный: он не может принести юнит systemd, конфиг nginx или скрипт — они
+# лежат в $LIB, а присланные только сравниваются. Код сервиса исполняется под его
+# пользователем, не под root.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+umask 077
+LIB=/usr/local/lib/wallet-deploy
+MAX_PACKAGE=$((200 * 1024 * 1024))
+
+die() { echo "wallet-deploy: $*" >&2; exit 2; }
+[[ $EUID -eq 0 ]] || die "нужен root"
+
+if [[ "${1:-}" == --ssh ]]; then
+    [[ $# -eq 2 && "$2" =~ ^[a-z0-9._\ -]+$ ]] || die "команда не разрешена"
+    read -r -a args <<< "$2"
+    set -- "${args[@]}"
+fi
+verb="${1:-}"; shift || true
+
+need() { [[ $# -eq $(($1 + 1)) ]] || die "$verb: неверное число аргументов"; }
+version_ok() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || die "версия: $1"; }
+
+# service_vars <сервис> — та же таблица, что в infra/rpi/lib.sh.
+service_vars() {
+    SVC="$1" BIN="${1//-/_}" UNIT="$1" USR="$1" MIG_DIR=""
+    case "$1" in
+        google-auth)     UNIT=wallet-google-auth USR=wallet-auth PORT=8080 MIG_DIR=auth ;;
+        wallet-api)      PORT=8082 MIG_DIR=wallet ;;
+        wallet-report)   PORT=8084 ;;
+        wallet-telegram) PORT=8086 MIG_DIR=telegram ;;
+        wallet-mcp)      PORT=8088 ;;
+        wallet-gateway)  PORT=8090 ;;
+        *) die "неизвестный сервис: $1" ;;
+    esac
+}
+
+# unpack — пакет из stdin в STAGE. Только обычные файлы и каталоги: ссылка внутри
+# пакета превратилась бы в чтение или запись чужого файла под root.
+unpack() {
+    install -d -m 700 /var/lib/wallet-deploy
+    STAGE="$(mktemp -d /var/lib/wallet-deploy/stage.XXXXXX)"
+    trap 'rm -rf "$STAGE"' EXIT
+    head -c "$MAX_PACKAGE" | tar -xz -C "$STAGE" --no-same-owner --no-same-permissions
+    [[ -z "$(find "$STAGE" ! -type f ! -type d -print -quit)" ]] || die "в пакете ссылка или особый файл"
+    [[ -z "$(find "$STAGE" -type f -links +1 -print -quit)" ]] || die "в пакете жёсткая ссылка"
+    cd "$STAGE"
+}
+
+# vetted <файл в пакете> <файл в $LIB> — присланное должно совпасть с проверенным.
+vetted() {
+    [[ -f "$LIB/$2" ]] || die "на Pi нет $2 — запустите infra/rpi/setup-deploy-verbs.sh"
+    cmp -s "$1" "$LIB/$2" || die "$2 отличается от установленного на Pi: если изменение ваше, запустите infra/rpi/setup-deploy-verbs.sh"
+}
+
+lock() { exec 9> /run/wallet-deploy.lock; flock -w 600 9 || die "идёт другой выкат"; }
+
+# up <версия|-> — /healthz отвечает и /version называет ожидаемую сборку.
+up() {
+    local v
+    for _ in $(seq 20); do
+        if curl -fs -m 5 -o /dev/null "http://127.0.0.1:$PORT/healthz"; then
+            v="$(curl -fs -m 5 "http://127.0.0.1:$PORT/version")"
+            echo "$SVC: $v"
+            [[ "$1" == - || "$v" == *"\"${1%%-*}\""* ]] && return 0
+            echo "ожидалась версия $1" >&2; return 1
+        fi
+        sleep "${WALLET_DEPLOY_POLL:-2}"
+    done
+    echo "$SVC не ответил на /healthz" >&2; return 1
+}
+
+# migrate_db — пакет несёт db.conf: роль, база, пароль, пароль wallet_reader (или пусто).
+migrate_db() {
+    local role db pass reader dir="/opt/wallet/migrations/$MIG_DIR"
+    { read -r role; read -r db; read -r pass; read -r reader || true; } < db.conf
+    [[ "$role" =~ ^[a-z_]+$ && "$db" =~ ^[a-z_]+$ && "$pass$reader" =~ ^[A-Za-z0-9._~-]+$ ]] || die "db.conf: недопустимые символы"
+    install -d -m 755 "$dir"
+    find migrations -maxdepth 1 -type f -name '*.sql' -exec install -m 644 -t "$dir" {} +
+    # Не под root: migrate и psql читают присланный SQL.
+    PGPASSWORD="$pass" runuser -u nobody -- /usr/local/bin/migrate -path "$dir" \
+        -database "postgres://$role@127.0.0.1:5432/$db?sslmode=disable" up
+    if [[ "$SVC" == wallet-api && -n "$reader" ]]; then
+        printf "ALTER ROLE wallet_reader PASSWORD '%s';\n" "$reader" \
+            | PGPASSWORD="$pass" runuser -u nobody -- psql -X -v ON_ERROR_STOP=1 -q -h 127.0.0.1 -U "$role" "$db"
+    fi
+}
+
+install_service() {
+    local expect="$2" had_prev=0
+    service_vars "$1"
+    [[ "$expect" == - ]] || version_ok "$expect"
+    [[ "$3" == migrate || "$3" == no-migrate ]] || die "migrate или no-migrate, а не $3"
+    lock; unpack
+    [[ -s "$BIN" && -f openapi.yaml && -d vendor/swagger-ui && -s service.env ]] || die "неполный пакет $SVC"
+    vetted unit.service "units/$UNIT.service"
+    if [[ -n "$MIG_DIR" && "$3" == migrate ]]; then migrate_db; fi
+
+    id "$USR" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$USR"
+    install -d -m 755 /opt/wallet /opt/wallet/bin "/opt/wallet/$SVC" "/opt/wallet/$SVC/vendor" /etc/wallet
+    if [[ -f "/opt/wallet/bin/$BIN" ]]; then
+        cp -p "/opt/wallet/bin/$BIN" "/opt/wallet/bin/$BIN.prev"; had_prev=1
+    fi
+    install -m 755 "$BIN" "/opt/wallet/bin/$BIN"
+    install -m 644 openapi.yaml "/opt/wallet/$SVC/openapi.yaml"
+    rm -rf "/opt/wallet/$SVC/vendor/swagger-ui"
+    cp -r vendor/swagger-ui "/opt/wallet/$SVC/vendor/swagger-ui"
+    chmod -R a+rX "/opt/wallet/$SVC"
+    install -m 600 -o root -g root service.env "/etc/wallet/$SVC.env"
+    if [[ "$SVC" == google-auth && -f jwt_signing_key.pem ]]; then
+        install -m 600 -o "$USR" -g "$USR" jwt_signing_key.pem /etc/wallet/jwt_signing_key.pem
+    fi
+    install -m 644 "$LIB/units/$UNIT.service" "/etc/systemd/system/$UNIT.service"
+    systemctl enable systemd-time-wait-sync.service >/dev/null 2>&1 || true
+    systemctl daemon-reload
+    systemctl enable "$UNIT.service" >/dev/null 2>&1
+
+    systemctl restart "$UNIT.service" || true
+    if up "$expect"; then
+        systemctl show "$UNIT.service" -p MemoryCurrent
+        return 0
+    fi
+    journalctl -u "$UNIT.service" -n 15 --no-pager -o cat >&2 || true
+    if [[ $had_prev == 1 ]]; then
+        echo "возвращаю прежний бинарник" >&2
+        mv "/opt/wallet/bin/$BIN.prev" "/opt/wallet/bin/$BIN"
+        systemctl restart "$UNIT.service" && up - >&2
+    fi
+    return 1
+}
+
+rollback_service() {
+    service_vars "$1"; lock
+    local b="/opt/wallet/bin/$BIN"
+    [[ -f "$b.prev" ]] || die "нет $b.prev — откатываться не на что"
+    mv "$b" "$b.swap"; mv "$b.prev" "$b"; mv "$b.swap" "$b.prev"
+    systemctl restart "$UNIT.service"
+    up -
+}
+
+install_web() {
+    version_ok "$1"; lock; unpack
+    [[ -f site/index.html && -f version.json.in && -f config.json ]] || die "неполный пакет wallet-web"
+    command -v nginx >/dev/null || die "нет nginx — запустите infra/rpi/setup-deploy-verbs.sh"
+    vetted wallet-web.conf nginx/wallet-web.conf
+    vetted version-json.sh nginx/version-json.sh
+    vetted nginx-wallet-web.conf nginx/nginx-wallet-web.conf
+    install -d -m 755 /opt/wallet /opt/wallet/wallet-web /etc/systemd/system/nginx.service.d
+    rm -rf /opt/wallet/wallet-web/site
+    cp -r site /opt/wallet/wallet-web/site
+    chmod -R a+rX /opt/wallet/wallet-web
+    install -m 644 version.json.in config.json /opt/wallet/wallet-web/
+    install -m 755 "$LIB/nginx/version-json.sh" /opt/wallet/wallet-web/version-json.sh
+    install -m 644 "$LIB/nginx/wallet-web.conf" /etc/nginx/nginx.conf
+    install -m 644 "$LIB/nginx/nginx-wallet-web.conf" /etc/systemd/system/nginx.service.d/wallet-web.conf
+    nginx -t
+    systemctl daemon-reload
+    systemctl enable nginx.service >/dev/null 2>&1
+    systemctl restart nginx.service
+    sleep "${WALLET_DEPLOY_POLL:-2}"
+    systemctl is-active nginx.service
+    curl -fs -m 10 -o /dev/null http://127.0.0.1:8083/
+    curl -fs -m 10 http://127.0.0.1:8083/version.json | tee /dev/stderr | grep -q "\"version\":\"${1%%-rc.*}\""
+}
+
+case "$verb" in
+    ping) need 0 "$@"; echo "wallet-deploy $(sha256sum "$0" | cut -c1-12) на $(hostname)" ;;
+    install) need 3 "$@"; install_service "$@" ;;
+    rollback) need 1 "$@"; rollback_service "$1" ;;
+    web) need 1 "$@"; install_web "$1" ;;
+    backup) need 0 "$@"; systemctl start wallet-backup.service; ls -1 /var/backups/wallet | tail -n 1 ;;
+    smoke)
+        need 0 "$@"
+        for _ in $(seq 10); do curl -fs -m 10 -o /dev/null http://127.0.0.1:8090/healthz && exit 0; sleep 3; done
+        exit 1 ;;
+    smoke-mcp)
+        need 0 "$@"
+        curl -s -m 20 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+            --data '{"jsonrpc":"2.0","id":1,"method":"initialize"}' http://127.0.0.1:8088/api/mcp/ ;;
+    dump)
+        need 1 "$@"; [[ "$1" =~ ^[a-z_]+$ ]] || die "имя базы: $1"
+        read -r role; read -r PGPASSWORD; export PGPASSWORD
+        [[ "$role" =~ ^[a-z_]+$ ]] || die "имя роли"
+        exec runuser -u nobody -- pg_dump -h 127.0.0.1 -U "$role" -Fc --no-publications "$1" ;;
+    *) die "команда не разрешена: ${verb:-пусто}" ;;
+esac
