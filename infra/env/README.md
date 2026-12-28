@@ -851,7 +851,8 @@ grep -c 'BEGIN CERTIFICATE' "$S/google-auth/ca.pem"   # 2 на шагах 2–3,
 
 ## Дампы
 
-**Шифрование.** `bash infra/env/dump-crypt.sh setup` один раз создаёт ключ
+**Шифрование** выключено: владелец принял риск (wallet-infra#148). Если решение
+изменится: `bash infra/env/dump-crypt.sh setup` один раз создаёт ключ
 (`~/.config/wallet-secrets/dumps`) и спрашивает пароль. После этого `backup.sh` и
 `pi-backup-pull.sh` пишут на диск только `<…>.dump.enc`, а `restore.sh` и
 `restore-check.sh` спрашивают пароль сами. Прежние дампы: `dump-crypt.sh seal
