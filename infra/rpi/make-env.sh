@@ -51,12 +51,15 @@ url() { # url <префикс ключей>
 
 if [[ "$mode" == prod ]]; then
     TG="$PROD/wallet-telegram.env"
-    BOT_SECRET="$(get "$PROD/google-auth.env" TELEGRAM_SERVICE_SECRET)"
+    BOT_SECRET="$(get "$TG" TELEGRAM_SERVICE_SECRET)"
+    # У google-auth вместо секрета может стоять его хеш (infra/env/hash-service-secrets.sh).
+    BOT_SECRET_AUTH="$(get "$PROD/google-auth.env" TELEGRAM_SERVICE_SECRET)"
     JWT_KEY="$PROD/jwt_signing_key.pem"
 else
     TG="$OUT/telegram.env"
     [[ -s "$OUT/telegram-service-secret" ]] || openssl rand -hex 24 > "$OUT/telegram-service-secret"
     BOT_SECRET="$(cat "$OUT/telegram-service-secret")"
+    BOT_SECRET_AUTH="$BOT_SECRET"
     JWT_KEY="$OUT/jwt_signing_key.pem"
 fi
 [[ -s "$JWT_KEY" ]] || { echo "нет ключа $JWT_KEY" >&2; exit 1; }
@@ -113,7 +116,7 @@ REGISTRATION=$registration
 ADMIN_EMAILS=$admin_emails
 TOKEN_EXCHANGE_SECRETS=$exchange
 TELEGRAM_BOT_USERNAME=$bot_name
-TELEGRAM_SERVICE_SECRET=$BOT_SECRET
+TELEGRAM_SERVICE_SECRET=$BOT_SECRET_AUTH
 ENV
 
 write wallet-api <<ENV
