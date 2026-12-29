@@ -19,8 +19,9 @@
 #   4. миграции test из образов, выкатанных в test (схема test новее prod —
 #      её миграции накатываются поверх);
 #   5. вычистка всего, что принадлежит prod: TRUNCATE telegram_links (auth),
-#      tg_link и tg_update_offset (telegram); FLUSHALL Redis test — все сессии
-#      и refresh-токены;
+#      tg_link и tg_update_offset (telegram), ledger_invite (wallet); FLUSHALL
+#      Redis test — все сессии и refresh-токены. Хеши паролей prod заменяются
+#      тестовыми из <секреты test>/*-user.json (test-logins.sh);
 #   6. up.sh test.
 #
 # Упало посреди — сервисы test остаются остановленными (данные могли
@@ -28,6 +29,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/test-logins.sh"
 
 BASES=(auth wallet telegram ai)
 
@@ -72,6 +74,9 @@ set +a
 test_db="$(env_compose ps -q db)"
 [[ -n "$test_db" ]] || die "db контура test не запущена — сначала infra/env/up.sh test"
 [[ "$test_db" != "$prod_db" ]] || die "db test и prod — один контейнер?"
+
+# До остановки сервисов: ошибка в файлах входов не должна оставить test лежать.
+logins_sql="$(test_logins_sql "$SECRETS_DIR")" || exit 1
 
 trap 'echo "ОШИБКА: перезаливка прервана — сервисы test остановлены; повторите test-refresh.sh" >&2' ERR
 
@@ -131,8 +136,10 @@ for base in "${BASES[@]}"; do
     bash "$WALLET_INFRA_DIR/infra/env/migrate.sh" test "$base"
 done
 
-echo "==> [test] вычистка привязок Telegram и сессий"
+echo "==> [test] вычистка привязок Telegram, приглашений, паролей prod и сессий"
 tpsql "${test_name[auth]}" <<<"TRUNCATE telegram_links;"
+tpsql "${test_name[auth]}" <<<"$logins_sql"
+tpsql "${test_name[wallet]}" <<<"TRUNCATE ledger_invite;"
 tpsql "${test_name[telegram]}" <<<"TRUNCATE tg_link, tg_update_offset;"
 env_redis_admin FLUSHALL >/dev/null
 
