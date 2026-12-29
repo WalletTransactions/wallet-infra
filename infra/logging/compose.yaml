@@ -57,7 +57,7 @@ services:
       - "127.0.0.1:19200:9200"
 
   opensearch-dashboards:
-    image: docker.io/opensearchproject/opensearch-dashboards:2@sha256:7aaefffac1660cab61ecf1e52fdcde6c156587a020dfa9246d529ea5e784dcee
+    image: docker.io/opensearchproject/opensearch-dashboards:2@sha256:3af0368d7d8738056d2538a0deaf681fbeec063600c9fb353abc9b0d7239825f
     restart: "no"
     environment:
       OPENSEARCH_HOSTS: http://opensearch:9200
