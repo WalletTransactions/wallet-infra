@@ -266,7 +266,7 @@ docker compose -f infra/logging/compose.yaml up -d
 LLM со ссылками. Включается **только после** уровня 2 (нужны LLM и модель
 эмбеддингов). Порядок — сначала test, потом prod:
 
-1. **pgvector.** Образ `db` уже `pgvector/pgvector:pg16`; на контуре,
+1. **pgvector.** Образ `db` уже `pgvector/pgvector:pg16-bookworm`; на контуре,
    поднятом со старого alpine-образа, том надо пересоздать (индексы
    несовместимы из-за разной сортировки musl/glibc): дамп
    (`backup.sh <env> --label pre-pgvector`) → `down` → `docker volume rm

@@ -70,7 +70,7 @@ bootstrap-роль образа postgres) — а именно три, с раз�
 
 ### Необязательная база docs
 
-Образ `db` — `pgvector/pgvector:pg16`: тот же Postgres 16, но с расширением
+Образ `db` — `pgvector/pgvector:pg16-bookworm`: тот же Postgres 16, но с расширением
 `vector` (change `wallet-docs-assistant`). Под необязательный сервис
 `wallet-docs` (справка по OpenSpec-спекам) `init-db.sh` заводит роль и базу,
 **только если** в `db.env` контура заданы все три `DOCS_POSTGRES_USER`,

@@ -35,7 +35,7 @@ TLS-прокси — 8443 / 8444.
   `/internal/*` в сети `auth-internal` (бот, wallet-mcp, wallet-ai — мимо
   гейтвея), чат wallet-ai через wallet-mcp, wallet-mcp → wallet-report и
   wallet-docs по JWT обмена, LM Studio на хосте (и необязательный Anthropic),
-  ОДИН Postgres контура (`pgvector/pgvector:pg16`) с базой и ролью на сервис
+  ОДИН Postgres контура (`pgvector/pgvector:pg16-bookworm`) с базой и ролью на сервис
   (`wallet-report` читает базу wallet ролью `wallet_reader`), Redis только у
   google-auth (AOF + volume; ключи токенов, MCP-токенов, кода связывания
   Telegram, счётчиков неудачных входов; ACL на test) и wallet-web (nginx),

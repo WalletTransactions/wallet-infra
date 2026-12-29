@@ -39,7 +39,7 @@ node "Статика (nginx, без JWT)" {
   [wallet-web\n(nginx)\n:80\n\n— SPA: «Отчёты», чат, справка, импорт,\n  админка иконок/пользователей\n— НЕ проверяет JWT — это делает app.js\n  через fetch() к /auth/me и /api/*\n— try_files .../index.html — фолбэк\n  для /join/<token> и прочих маршрутов SPA] as WEB
 }
 
-database "db — ОДИН Postgres контура\n(pgvector/pgvector:pg16),\nбаза и роль на сервис" as PG {
+database "db — ОДИН Postgres контура\n(pgvector/pgvector:pg16-bookworm),\nбаза и роль на сервис" as PG {
   [база auth\n(users, user_passwords (PBKDF2),\ntelegram_links; справочник ролей\nuser / support / admin)] as T_USERS
   [база wallet\nledger, ledger_member, ledger_invite,\napp_user, device (+ подтверждения\npull), sync_push_batch, change_stream,\naccount/operation/currency/icon/blob,\ncounterparty, account_debt, …\n(см. sync-sequence.puml)] as T_LEDGER_DOMAIN
   [база telegram\n(tg_link, tg_update_offset)] as T_TG
